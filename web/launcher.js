@@ -454,9 +454,9 @@
 
     const roms = media.filter(item => !item.slot);
     const bootHdd = media.find(item => item.slot === 5);
-    const clearButtons = new Map(media.filter(item => item.slot)
-        .map(item => [item, document.getElementById(`${item.id}-clear`)]));
     const bootSasi = roms.find(item => item.id === "boot-sasi");
+    const clearButtons = new Map(media.filter(item => item.slot || item === bootSasi)
+        .map(item => [item, document.getElementById(`${item.id}-clear`)]));
     const romStore = new Promise((resolve, reject) => {
         const request = indexedDB.open("mz2500-web", 1);
         request.onupgradeneeded = () => request.result.createObjectStore("roms");
@@ -1060,7 +1060,7 @@
             item.selectionChanged = true;
             item.selectedFile = item.bytes = item.name = item.error = item.handle = item.file = undefined;
             item.loading = false;
-            if (item === bootHdd) saveSelection(item);
+            if (item === bootHdd || item === bootSasi) saveSelection(item);
             updateStart();
         });
     }

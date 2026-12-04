@@ -174,7 +174,7 @@
         <div class="rom-row"><span id="ipl-state" class="rom-state"></span><span class="required-name">IPL ROM<small>必須</small></span><button id="ipl-choose" type="button" aria-label="IPL ROMを参照">参照</button><input id="ipl" type="file" accept=".rom,.bin" hidden></div>
         <div class="rom-row"><span id="kanji-state" class="rom-state"></span><span class="required-name">漢字ROM<small>必須</small></span><button id="kanji-choose" type="button" aria-label="漢字ROMを参照">参照</button><input id="kanji" type="file" accept=".rom,.bin" hidden></div>
         <div class="rom-row"><span id="dict-state" class="rom-state"></span><span>辞書ROM（任意）</span><button id="dict-choose" type="button" aria-label="辞書ROMを参照">参照</button><input id="dict" type="file" accept=".rom,.bin" hidden></div>
-        <div class="rom-row"><span id="boot-sasi-state" class="rom-state"></span><span>SASI ROM（任意）</span><button id="boot-sasi-choose" type="button" aria-label="HDD用SASI ROMを参照">参照</button><input id="boot-sasi" type="file" accept=".rom,.bin" hidden></div>
+        <div class="rom-row"><span id="boot-sasi-state" class="rom-state"></span><span>SASI ROM（任意）</span><span><button id="boot-sasi-clear" type="button" aria-label="SASI ROMを解除" disabled>解除</button> <button id="boot-sasi-choose" type="button" aria-label="HDD用SASI ROMを参照">参照</button></span><input id="boot-sasi" type="file" accept=".rom,.bin" hidden></div>
         <div class="boot-media">
           <div class="rom-row"><span id="disk-state" class="rom-state"></span><span>FD1（任意）</span><span><button id="disk-clear" type="button" aria-label="FD1を解除" disabled>解除</button> <button id="disk-choose" type="button" aria-label="FD1のD88を参照">参照</button></span><input id="disk" type="file" accept=".d88" hidden></div>
           <div class="rom-row"><span id="disk2-state" class="rom-state"></span><span>FD2（任意）</span><span><button id="disk2-clear" type="button" aria-label="FD2を解除" disabled>解除</button> <button id="disk2-choose" type="button" aria-label="FD2のD88を参照">参照</button></span><input id="disk2" type="file" accept=".d88" hidden></div>
@@ -310,7 +310,7 @@
   </div>
   <script defer src="pico.js?v=web-emm-folder"></script>
   <script defer src="emm-fs.js?v=web-emm-exchange"></script>
-  <script defer src="launcher.js?v=web-pcg-palette"></script>
+  <script defer src="launcher.js?v=web-sasi-clear"></script>
   <script defer src="mz2500_sdl.js?v=web-pcg-palette"></script>
 </body>
 </html>
