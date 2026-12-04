@@ -102,8 +102,7 @@
         screen.focus();
     });
     debugStep.addEventListener("click", () => { debugCommand = 3; });
-    const pcgRgbBanks = [2, 3, 1];
-    function drawDebugVideo(index, mode, bytes) {
+    function drawDebugVideo(index, mode, bytes, palette) {
         const screen = debugScreens[index];
         const { canvas } = screen;
         const height = mode < 3 ? 328 : 400;
@@ -134,12 +133,15 @@
                     const row = (code & 255) * 8 + y;
                     for (let x = 0; x < 8; x++) {
                         const bit = 0x80 >> x;
+                        const red = (bytes[(mono ? code >> 8 : 2) * 0x800 + row] & bit) !== 0;
+                        const green = mono ? red : (bytes[3 * 0x800 + row] & bit) !== 0;
+                        const blue = mono ? red : (bytes[0x800 + row] & bit) !== 0;
+                        const entry = ((Number(green) << 2) | (Number(red) << 1) | Number(blue)) * 3;
                         for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
                             const offset = ((top + y * scale + dy) * 640 + left + x * scale + dx) * 4;
-                            for (let color = 0; color < 3; color++) {
-                                const plane = mono ? code >> 8 : pcgRgbBanks[color];
-                                pixels[offset + color] = bytes[plane * 0x800 + row] & bit ? 255 : 0;
-                            }
+                            pixels[offset] = palette ? palette[entry] : red ? 255 : 0;
+                            pixels[offset + 1] = palette ? palette[entry + 1] : green ? 255 : 0;
+                            pixels[offset + 2] = palette ? palette[entry + 2] : blue ? 255 : 0;
                         }
                     }
                 }
@@ -867,7 +869,7 @@
                 status.textContent = "\u300c\u65b0\u3057\u3044\u30a4\u30e1\u30fc\u30b8\u3092\u9078\u3076\u300d\u3092\u62bc\u3057\u3066\u304f\u3060\u3055\u3044\u3002";
             }
         },
-        locateFile: (path, prefix) => prefix + path + (path.endsWith(".wasm") ? "?v=web-cmt-stereo" : ""),
+        locateFile: (path, prefix) => prefix + path + (path.endsWith(".wasm") ? "?v=web-pcg-palette" : ""),
         machineStopped() {
             showMachineMode(0);
             if (!running) return;
