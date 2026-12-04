@@ -257,6 +257,7 @@
     }
     for (const key of padKeys) {
         const mask = Number(key.dataset.joyMask);
+        key.addEventListener("contextmenu", event => event.preventDefault());
         key.addEventListener("pointerdown", event => {
             if (!running || event.button !== 0) return;
             event.preventDefault();

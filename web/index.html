@@ -83,7 +83,10 @@
     .debug-video-grid canvas { aspect-ratio: auto; margin-top: 8px; }
     .input-panel { display: grid; grid-template-columns: minmax(0, 640px) auto; gap: 20px; align-items: center; margin-top: 12px; }
     .gamepad { display: inline-flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #526276; border-radius: 18px; justify-self: start; }
-    .gamepad button { padding: 0; border-radius: 4px; touch-action: none; }
+    .gamepad button {
+      padding: 0; border-radius: 4px; touch-action: none;
+      -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+    }
     .dpad { display: grid; grid-template-columns: repeat(3, 1.35em); grid-template-rows: repeat(3, 1.35em); }
     .pad-key { display: grid; place-items: center; background: #354357; color: #e9eff5; }
     .pad-key[data-pressed] { background: #9ce6a8; color: #101a22; }
@@ -310,7 +313,7 @@
   </div>
   <script defer src="pico.js?v=web-emm-folder"></script>
   <script defer src="emm-fs.js?v=web-emm-exchange"></script>
-  <script defer src="launcher.js?v=web-sasi-clear"></script>
+  <script defer src="launcher.js?v=web-pad-hold"></script>
   <script defer src="mz2500_sdl.js?v=web-pcg-palette"></script>
 </body>
 </html>
