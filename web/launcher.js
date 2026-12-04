@@ -226,6 +226,32 @@
     const highlightGamepad = document.querySelector("#highlight-gamepad");
     const padKeys = document.querySelectorAll("[data-joy-mask]");
     const joyPort = document.querySelector("#joy-port");
+    const padDockToggle = document.querySelector("#pad-dock-toggle");
+    const gamepad = padDockToggle.parentElement;
+    const padButtons = gamepad.querySelector(".gamepad-buttons");
+    const dockKeyboard = document.querySelector("#keyboard");
+    const dockViewport = window.matchMedia("(max-width: 560px) and (orientation: portrait)");
+    function setInputDock(docked) {
+        document.body.classList.toggle("pad-docked", docked);
+        padDockToggle.setAttribute("aria-pressed", String(docked));
+        padDockToggle.textContent = docked ? "通常配置に戻す" : "画面下に配置";
+    }
+    padDockToggle.addEventListener("click", () => {
+        setInputDock(!document.body.classList.contains("pad-docked"));
+        padDockToggle.focus({ preventScroll: true });
+    });
+    function updatePadPlacement() {
+        if (dockViewport.matches) dockKeyboard.prepend(padDockToggle, padButtons);
+        else {
+            setInputDock(false);
+            gamepad.append(padDockToggle, padButtons);
+        }
+    }
+    dockViewport.addEventListener("change", updatePadPlacement);
+    updatePadPlacement();
+    new ResizeObserver(() => {
+        document.body.style.setProperty("--dock-height", padButtons.offsetHeight + "px");
+    }).observe(padButtons);
     const joyReadStatus = document.querySelector("#joy-read-status");
     const joyTrace = document.querySelector("#joy-trace");
     if (new URLSearchParams(window.location.search).has("joytrace")) joyTrace.hidden = false;

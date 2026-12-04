@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MZ-2500 Web</title>
   <style>
     :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #15191f; color: #e9eff5; }
@@ -84,7 +84,8 @@
     .input-panel { display: grid; grid-template-columns: minmax(0, 640px) auto; gap: 20px; align-items: center; margin-top: 12px; }
     .gamepad { display: inline-flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #526276; border-radius: 18px; justify-self: start; }
     .gamepad-buttons { display: contents; }
-    .gamepad button {
+    #pad-dock-toggle { display: none; }
+    .gamepad button, .gamepad-buttons button {
       padding: 0; border-radius: 4px; touch-action: none;
       -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
     }
@@ -118,15 +119,20 @@
     p { line-height: 1.5; margin-bottom: 0; }
     @media (max-width: 780px) { main, .input-panel { grid-template-columns: 1fr; } }
     @media (max-width: 560px) and (orientation: portrait) {
+      html { scrollbar-gutter: auto; }
       body { display: flex; flex-direction: column; }
+      body.pad-docked:has(#panel-controls:not([hidden])) {
+        padding-bottom: calc(var(--dock-height, 0px) + 24px);
+      }
       main, .emulator-screen, .input-panel:not([hidden]) { display: contents; }
       .gamepad-controls { margin-top: 12px; }
       .gamepad { display: grid; justify-items: start; gap: 6px; padding: 0; border: 0; }
+      #pad-dock-toggle { display: block; min-height: 44px; order: 1; }
       .gamepad-buttons {
         display: flex; align-items: center; gap: 8px; padding: 8px;
         border: 1px solid #526276; border-radius: 18px;
       }
-      .gamepad .dpad { grid-template-columns: repeat(3, 1.62em); grid-template-rows: repeat(3, 1.62em); }
+      .gamepad .dpad { grid-template: repeat(3, 1.62em) / repeat(3, 1.62em); }
       .gamepad .pad-trigger { width: 2.04em; height: 2.04em; }
       #joy-port { order: 1; margin: 0; }
       .keyboard-controls { order: 1; margin-top: 12px; }
@@ -139,6 +145,41 @@
         justify-self: end;
         grid-template-rows: repeat(6, minmax(32px, auto));
         font-size: .875rem;
+      }
+      #keyboard {
+        --direction-size: clamp(30px, 10vw, 46px);
+        grid-template-columns: minmax(0, 1fr) minmax(0, 34%);
+        gap: 8px 16px;
+      }
+      #keyboard > #pad-dock-toggle { grid-area: 1 / 1; justify-self: start; }
+      #keyboard > .gamepad-buttons {
+        grid-area: 2 / 1; align-self: center; padding: 0; border: 0; gap: 4px;
+      }
+      #keyboard .gamepad-buttons .dpad {
+        flex: none; gap: 2px;
+        grid-template: repeat(3, var(--direction-size)) / repeat(3, var(--direction-size));
+        margin-inline-end: auto;
+      }
+      #keyboard .gamepad-buttons .pad-key { font-size: 1.15rem; }
+      #keyboard .gamepad-buttons .pad-trigger {
+        flex: none; width: var(--direction-size); height: var(--direction-size);
+      }
+      #keyboard > .numeric-block {
+        grid-area: 2 / 2; width: 100%; font-size: .72rem;
+        grid-template-rows: repeat(6, minmax(24px, auto));
+      }
+      #keyboard > .keyboard-block:not(.numeric-block) { grid-area: 3 / 1 / 4 / 3; }
+      .pad-docked #keyboard > .gamepad-buttons {
+        --direction-size: clamp(42px, 15vw, 64px);
+        position: fixed; z-index: 5; inset: auto 0 0;
+        border-radius: 0; border-top: 1px solid #526276;
+        background: #202732; gap: 6px;
+        padding: 10px max(12px, env(safe-area-inset-right))
+          max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      }
+      .pad-docked #keyboard > #pad-dock-toggle {
+        position: fixed; z-index: 6;
+        inset: auto max(12px, env(safe-area-inset-right)) var(--dock-height, 0px) auto;
       }
     }
   </style>
@@ -284,6 +325,7 @@
     <div class="gamepad-controls">
     <div class="gamepad" role="group" aria-label="ATARI 2ボタンパッド">
       <select id="joy-port" aria-label="ジョイパッドの接続先"><option value="0">JOY1</option><option value="1">JOY2</option></select>
+      <button type="button" id="pad-dock-toggle" aria-pressed="false">画面下に配置</button>
       <div class="gamepad-buttons">
       <div class="dpad">
         <button type="button" class="pad-key pad-up" data-joy-mask="1" aria-label="上">↑</button>
@@ -324,7 +366,7 @@
   </div>
   <script defer src="pico.js?v=web-emm-folder"></script>
   <script defer src="emm-fs.js?v=web-emm-exchange"></script>
-  <script defer src="launcher.js?v=web-pad-hold"></script>
+  <script defer src="launcher.js?v=web-pad-only-dock"></script>
   <script defer src="mz2500_sdl.js?v=web-pcg-palette"></script>
 </body>
 </html>
