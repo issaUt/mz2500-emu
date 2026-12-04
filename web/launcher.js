@@ -802,7 +802,7 @@
                 if (error.name !== "NotFoundError") throw error;
             }
         }
-        if (hasExisting && !window.confirm("Windows側の交換フォルダをまとめて上書きします、いいですか？")) {
+        if (hasExisting && !window.confirm("ホスト側PCの交換フォルダをまとめて上書きします。よろしいですか？")) {
             emmStatus.textContent = "書き出しを中止しました。";
             return;
         }
