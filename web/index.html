@@ -84,7 +84,7 @@
     .input-panel { display: grid; grid-template-columns: minmax(0, 640px) auto; gap: 20px; align-items: center; margin-top: 12px; }
     .gamepad { display: inline-flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #526276; border-radius: 18px; justify-self: start; }
     .gamepad-buttons { display: contents; }
-    #pad-dock-toggle { display: none; }
+    #pad-dock-toggle, .mobile-highlight-label { display: none; }
     .gamepad button, .gamepad-buttons button {
       padding: 0; border-radius: 4px; touch-action: none;
       -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
@@ -118,6 +118,9 @@
     .algo-ship { width: 1.45em; max-width: 90%; height: 1.45em; background: url("argo-mark-red.png") center / contain no-repeat; pointer-events: none; }
     p { line-height: 1.5; margin-bottom: 0; }
     @media (max-width: 780px) { main, .input-panel { grid-template-columns: 1fr; } }
+    @media (max-width: 560px), (max-width: 950px) and (pointer: coarse) {
+      #joy-read-status, .input-highlight { display: none; }
+    }
     @media (max-width: 560px) and (orientation: portrait) {
       html { scrollbar-gutter: auto; }
       body { display: flex; flex-direction: column; }
@@ -127,7 +130,7 @@
       main, .emulator-screen, .input-panel:not([hidden]) { display: contents; }
       .gamepad-controls { margin-top: 12px; }
       .gamepad { display: grid; justify-items: start; gap: 6px; padding: 0; border: 0; }
-      #pad-dock-toggle { display: block; min-height: 44px; order: 1; }
+      #pad-dock-toggle { display: block; min-height: 32px; padding: 0 8px; font-size: .75rem; order: 1; }
       .gamepad-buttons {
         display: flex; align-items: center; gap: 8px; padding: 8px;
         border: 1px solid #526276; border-radius: 18px;
@@ -135,6 +138,7 @@
       .gamepad .dpad { grid-template: repeat(3, 1.62em) / repeat(3, 1.62em); }
       .gamepad .pad-trigger { width: 2.04em; height: 2.04em; }
       #joy-port { order: 1; margin: 0; }
+      .mobile-pad-toolbar #joy-port { order: 0; }
       .keyboard-controls { order: 1; margin-top: 12px; }
       .audio-controls, .debug-controls { order: 2; }
       .debug-panel { order: 3; }
@@ -151,9 +155,8 @@
         grid-template-columns: minmax(0, 1fr) minmax(0, 34%);
         gap: 8px 16px;
       }
-      #keyboard > #pad-dock-toggle { grid-area: 1 / 1; justify-self: start; }
       #keyboard > .gamepad-buttons {
-        grid-area: 2 / 1; align-self: center; padding: 0; border: 0; gap: 4px;
+        grid-area: 1 / 1; align-self: center; padding: 0; border: 0; gap: 4px;
       }
       #keyboard .gamepad-buttons .dpad {
         flex: none; gap: 2px;
@@ -165,9 +168,16 @@
         flex: none; width: var(--direction-size); height: var(--direction-size);
       }
       #keyboard > .numeric-block {
-        grid-area: 2 / 2; width: 100%; font-size: .72rem;
+        grid-area: 1 / 2; width: 100%; font-size: .72rem;
         grid-template-rows: repeat(6, minmax(24px, auto));
       }
+      #keyboard > .mobile-pad-settings { grid-area: 2 / 1 / 3 / 3; font-size: .875rem; }
+      .mobile-pad-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .7rem; }
+      .mobile-pad-toolbar #pad-dock-toggle { font-size: inherit; padding-inline: 6px; order: 0; }
+      .mobile-pad-toolbar .input-highlight { margin: 0; font-size: inherit; white-space: nowrap; }
+      .mobile-pad-toolbar .desktop-highlight-label { display: none; }
+      .mobile-pad-toolbar .mobile-highlight-label { display: inline; }
+      .mobile-pad-settings .boot-help { margin: 6px 0 0; }
       #keyboard > .keyboard-block:not(.numeric-block) { grid-area: 3 / 1 / 4 / 3; }
       .pad-docked #keyboard > .gamepad-buttons {
         --direction-size: clamp(42px, 15vw, 64px);
@@ -177,7 +187,7 @@
         padding: 10px max(12px, env(safe-area-inset-right))
           max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
       }
-      .pad-docked #keyboard > #pad-dock-toggle {
+      .pad-docked #keyboard #pad-dock-toggle {
         position: fixed; z-index: 6;
         inset: auto max(12px, env(safe-area-inset-right)) var(--dock-height, 0px) auto;
       }
@@ -325,7 +335,7 @@
     <div class="gamepad-controls">
     <div class="gamepad" role="group" aria-label="ATARI 2ボタンパッド">
       <select id="joy-port" aria-label="ジョイパッドの接続先"><option value="0">JOY1</option><option value="1">JOY2</option></select>
-      <button type="button" id="pad-dock-toggle" aria-pressed="false">画面下に配置</button>
+      <button type="button" id="pad-dock-toggle" aria-pressed="false">ジョイパッドを画面下に配置</button>
       <div class="gamepad-buttons">
       <div class="dpad">
         <button type="button" class="pad-key pad-up" data-joy-mask="1" aria-label="上">↑</button>
@@ -337,7 +347,7 @@
       <button type="button" class="pad-key pad-trigger" data-joy-mask="32">B</button>
       </div>
     </div>
-    <label class="input-highlight"><input id="highlight-gamepad" type="checkbox" checked> 実ジョイパッドのハイライト</label>
+    <label class="input-highlight"><input id="highlight-gamepad" type="checkbox" checked> <span class="desktop-highlight-label">実ジョイパッドのハイライト</span><span class="mobile-highlight-label">ハイライト</span></label>
     <p id="joy-read-status" class="boot-help" hidden></p>
     <textarea id="joy-trace" aria-label="ジョイスティック診断ログ" rows="6" cols="38" readonly hidden></textarea>
     </div>
@@ -366,7 +376,7 @@
   </div>
   <script defer src="pico.js?v=web-emm-folder"></script>
   <script defer src="emm-fs.js?v=web-emm-exchange"></script>
-  <script defer src="launcher.js?v=web-pad-only-dock"></script>
+  <script defer src="launcher.js?v=web-mobile-highlight"></script>
   <script defer src="mz2500_sdl.js?v=web-pcg-palette"></script>
 </body>
 </html>

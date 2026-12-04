@@ -224,6 +224,7 @@
     const returnSetup = document.querySelector("#return-setup");
     const highlightKeyboard = document.querySelector("#highlight-keyboard");
     const highlightGamepad = document.querySelector("#highlight-gamepad");
+    const mobileHighlight = window.matchMedia("(max-width: 560px), (max-width: 950px) and (pointer: coarse)");
     const padKeys = document.querySelectorAll("[data-joy-mask]");
     const joyPort = document.querySelector("#joy-port");
     const padDockToggle = document.querySelector("#pad-dock-toggle");
@@ -234,17 +235,30 @@
     function setInputDock(docked) {
         document.body.classList.toggle("pad-docked", docked);
         padDockToggle.setAttribute("aria-pressed", String(docked));
-        padDockToggle.textContent = docked ? "通常配置に戻す" : "画面下に配置";
+        padDockToggle.textContent = docked ? "通常配置に戻す" : "ジョイパッドを画面下に配置";
     }
     padDockToggle.addEventListener("click", () => {
         setInputDock(!document.body.classList.contains("pad-docked"));
         padDockToggle.focus({ preventScroll: true });
     });
+    const joyReadStatus = document.querySelector("#joy-read-status");
+    const joyTrace = document.querySelector("#joy-trace");
+    const highlightLabel = highlightGamepad.closest("label");
+    const mobilePadSettings = document.createElement("div");
+    mobilePadSettings.className = "mobile-pad-settings";
+    const mobilePadToolbar = document.createElement("div");
+    mobilePadToolbar.className = "mobile-pad-toolbar";
     function updatePadPlacement() {
-        if (dockViewport.matches) dockKeyboard.prepend(padDockToggle, padButtons);
-        else {
+        if (dockViewport.matches) {
+            mobilePadToolbar.append(padDockToggle, joyPort, highlightLabel);
+            mobilePadSettings.append(mobilePadToolbar, joyReadStatus);
+            dockKeyboard.prepend(padButtons, mobilePadSettings);
+        } else {
             setInputDock(false);
+            gamepad.prepend(joyPort);
             gamepad.append(padDockToggle, padButtons);
+            joyTrace.before(highlightLabel, joyReadStatus);
+            mobilePadSettings.remove();
         }
     }
     dockViewport.addEventListener("change", updatePadPlacement);
@@ -252,8 +266,6 @@
     new ResizeObserver(() => {
         document.body.style.setProperty("--dock-height", padButtons.offsetHeight + "px");
     }).observe(padButtons);
-    const joyReadStatus = document.querySelector("#joy-read-status");
-    const joyTrace = document.querySelector("#joy-trace");
     if (new URLSearchParams(window.location.search).has("joytrace")) joyTrace.hidden = false;
     const joyTraceLines = [];
     let guestJoyReads = 0;
@@ -273,7 +285,7 @@
         else padTaps |= mask;
     }
     function showPad() {
-        const physical = highlightGamepad.checked ? guestPads >> (Number(joyPort.value) * 6) : 0;
+        const physical = (mobileHighlight.matches || highlightGamepad.checked) ? guestPads >> (Number(joyPort.value) * 6) : 0;
         const buttons = physical | padTaps;
         for (const key of padKeys) {
             const mask = Number(key.dataset.joyMask);
@@ -353,7 +365,7 @@
     for (let i = 1; i <= 12; i++) scancodes[`F${i}`] = 57 + i;
     for (let i = 1; i <= 9; i++) scancodes[`Numpad${i}`] = 88 + i;
     function showKeytop(key) {
-        key.toggleAttribute("data-pressed", (highlightKeyboard.checked && key.codes.some(code => physicalKeys.has(code)))
+        key.toggleAttribute("data-pressed", ((mobileHighlight.matches || highlightKeyboard.checked) && key.codes.some(code => physicalKeys.has(code)))
             || [...pressedKeytops.values()].includes(key));
     }
     for (const rows of [keyboardRows, numericRows]) {
@@ -438,6 +450,10 @@
         for (const key of new Set(keyboardKeys.values())) showKeytop(key);
     });
     saveHighlightSetting(highlightGamepad, showPad);
+    mobileHighlight.addEventListener("change", () => {
+        for (const key of new Set(keyboardKeys.values())) showKeytop(key);
+        showPad();
+    });
     screen.addEventListener("keydown", event => {
         physicalKeys.add(event.code);
         const key = keyboardKeys.get(event.code);
