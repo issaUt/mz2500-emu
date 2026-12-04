@@ -222,38 +222,45 @@
     const mountedMedia = document.querySelectorAll("[data-mounted-slot]");
     const iplReset = document.querySelector("#ipl-reset");
     const returnSetup = document.querySelector("#return-setup");
-    let needsAudioCycle = false;
-    let attemptedAutomaticCycle = false;
-    let audioCyclePending = false;
+    let automaticAudioRetry = false;
+    let gestureAudioRetry = false;
+    let audioRecoveryPending = false;
 
-    // WebKit can report "running" even when the SDL output is silent.
-    function resumeWebAudio(event) {
-        if (document.hidden) {
-            needsAudioCycle = true;
-            attemptedAutomaticCycle = false;
-            return;
-        }
+    function recoverWebAudio(fromInput) {
         const audio = window.Module?.SDL2?.audioContext;
-        if (!audio || audio.state === "closed" || audioCyclePending) return;
-        const fromInput = event.type === "pointerup" || event.type === "keydown";
-        if (needsAudioCycle && (fromInput || !attemptedAutomaticCycle)) {
-            // Keep one retry available under a real gesture after the automatic attempt.
-            if (fromInput) needsAudioCycle = false;
-            else attemptedAutomaticCycle = true;
-            audioCyclePending = true;
-            void audio.suspend().catch(() => {}).then(() => {
-                audioCyclePending = false;
-                if (!document.hidden) return audio.resume();
-            }).catch(() => {});
-        } else if (audio.state !== "running") {
-            void audio.resume().catch(() => {});
-        }
+        if (document.hidden || !audio || audio.state === "closed" || audioRecoveryPending) return;
+        if (fromInput ? !gestureAudioRetry : !automaticAudioRetry) return;
+        if (fromInput) gestureAudioRetry = false;
+        else automaticAudioRetry = false;
+
+        // Cover suspend and resume with the same guard. WebKit may leave
+        // either promise pending while output is interrupted.
+        audioRecoveryPending = true;
+        void (async () => {
+            try {
+                await audio.suspend().catch(() => {});
+                if (!document.hidden) await audio.resume();
+            } catch {
+                // A later user gesture can retry a failed automatic attempt.
+            } finally {
+                audioRecoveryPending = false;
+            }
+        })();
     }
-    document.addEventListener("visibilitychange", resumeWebAudio);
-    window.addEventListener("pageshow", resumeWebAudio);
-    window.addEventListener("focus", resumeWebAudio);
-    document.addEventListener("pointerup", resumeWebAudio, { capture: true, passive: true });
-    document.addEventListener("keydown", resumeWebAudio, { capture: true });
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            automaticAudioRetry = true;
+            gestureAudioRetry = true;
+        } else {
+            recoverWebAudio(false);
+        }
+    });
+    window.addEventListener("pageshow", () => recoverWebAudio(false));
+    window.addEventListener("focus", () => recoverWebAudio(false));
+    document.addEventListener("pointerup", () => recoverWebAudio(true), { capture: true, passive: true });
+    document.addEventListener("keydown", event => {
+        if (!event.repeat) recoverWebAudio(true);
+    }, { capture: true });
     const highlightKeyboard = document.querySelector("#highlight-keyboard");
     const highlightGamepad = document.querySelector("#highlight-gamepad");
     const mobileHighlight = window.matchMedia("(max-width: 560px), (max-width: 950px) and (pointer: coarse)");
