@@ -114,15 +114,13 @@
     p { line-height: 1.5; margin-bottom: 0; }
     @media (max-width: 780px) { main, .input-panel { grid-template-columns: 1fr; } }
     @media (max-width: 560px) and (orientation: portrait) {
-      body:has(#mount:not([hidden])) { display: flex; flex-direction: column; }
-      main:has(#mount:not([hidden])) { display: contents; }
-      body:has(#mount:not([hidden])) .emulator-screen,
-      body:has(#mount:not([hidden])) .input-panel:not([hidden]) { display: contents; }
-      body:has(#mount:not([hidden])) .gamepad-controls { margin-top: 12px; }
-      body:has(#mount:not([hidden])) :is(.audio-controls, .debug-controls) { order: 1; }
-      body:has(#mount:not([hidden])) :is(.keyboard-controls, .debug-panel) { order: 2; margin-top: 12px; }
-      #setup:has(#mount:not([hidden])) { order: 3; align-self: stretch; margin-top: 20px; }
-      body:not(:has(#mount:not([hidden]))) .gamepad-controls { order: -1; }
+      body { display: flex; flex-direction: column; }
+      main, .emulator-screen, .input-panel:not([hidden]) { display: contents; }
+      .gamepad-controls { margin-top: 12px; }
+      .keyboard-controls { order: 1; margin-top: 12px; }
+      .audio-controls, .debug-controls { order: 2; }
+      .debug-panel { order: 3; }
+      #setup { order: 4; align-self: stretch; margin-top: 20px; }
       .keyboard { grid-template-columns: minmax(0, 1fr); gap: 12px; }
       .keyboard .numeric-block {
         width: min(100%, 13rem);
