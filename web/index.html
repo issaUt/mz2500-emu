@@ -83,6 +83,7 @@
     .debug-video-grid canvas { aspect-ratio: auto; margin-top: 8px; }
     .input-panel { display: grid; grid-template-columns: minmax(0, 640px) auto; gap: 20px; align-items: center; margin-top: 12px; }
     .gamepad { display: inline-flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #526276; border-radius: 18px; justify-self: start; }
+    .gamepad-buttons { display: contents; }
     .gamepad button {
       padding: 0; border-radius: 4px; touch-action: none;
       -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
@@ -120,15 +121,23 @@
       body { display: flex; flex-direction: column; }
       main, .emulator-screen, .input-panel:not([hidden]) { display: contents; }
       .gamepad-controls { margin-top: 12px; }
+      .gamepad { display: grid; justify-items: start; gap: 6px; padding: 0; border: 0; }
+      .gamepad-buttons {
+        display: flex; align-items: center; gap: 8px; padding: 8px;
+        border: 1px solid #526276; border-radius: 18px;
+      }
+      .gamepad .dpad { grid-template-columns: repeat(3, 1.62em); grid-template-rows: repeat(3, 1.62em); }
+      .gamepad .pad-trigger { width: 2.04em; height: 2.04em; }
+      #joy-port { order: 1; margin: 0; }
       .keyboard-controls { order: 1; margin-top: 12px; }
       .audio-controls, .debug-controls { order: 2; }
       .debug-panel { order: 3; }
       #setup { order: 4; align-self: stretch; margin-top: 20px; }
       .keyboard { grid-template-columns: minmax(0, 1fr); gap: 12px; }
       .keyboard .numeric-block {
-        width: min(100%, 13rem);
+        width: min(100%, 11.5rem);
         justify-self: end;
-        grid-template-rows: repeat(6, minmax(36px, auto));
+        grid-template-rows: repeat(6, minmax(32px, auto));
         font-size: .875rem;
       }
     }
@@ -275,6 +284,7 @@
     <div class="gamepad-controls">
     <div class="gamepad" role="group" aria-label="ATARI 2ボタンパッド">
       <select id="joy-port" aria-label="ジョイパッドの接続先"><option value="0">JOY1</option><option value="1">JOY2</option></select>
+      <div class="gamepad-buttons">
       <div class="dpad">
         <button type="button" class="pad-key pad-up" data-joy-mask="1" aria-label="上">↑</button>
         <button type="button" class="pad-key pad-down" data-joy-mask="2" aria-label="下">↓</button>
@@ -283,6 +293,7 @@
       </div>
       <button type="button" class="pad-key pad-trigger" data-joy-mask="16">A</button>
       <button type="button" class="pad-key pad-trigger" data-joy-mask="32">B</button>
+      </div>
     </div>
     <label class="input-highlight"><input id="highlight-gamepad" type="checkbox" checked> 実ジョイパッドのハイライト</label>
     <p id="joy-read-status" class="boot-help" hidden></p>
