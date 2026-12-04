@@ -113,6 +113,19 @@
     .algo-ship { width: 1.45em; max-width: 90%; height: 1.45em; background: url("argo-mark-red.png") center / contain no-repeat; pointer-events: none; }
     p { line-height: 1.5; margin-bottom: 0; }
     @media (max-width: 780px) { main, .input-panel { grid-template-columns: 1fr; } }
+    @media (max-width: 560px) and (orientation: portrait) {
+      body:has(#mount:not([hidden])) { display: flex; flex-direction: column; }
+      main:has(#mount:not([hidden])) { display: contents; }
+      #setup:has(#mount:not([hidden])) { order: 1; align-self: stretch; margin-top: 20px; }
+      .gamepad-controls { order: -1; }
+      .keyboard { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .keyboard .numeric-block {
+        width: min(100%, 13rem);
+        justify-self: end;
+        grid-template-rows: repeat(6, minmax(36px, auto));
+        font-size: .875rem;
+      }
+    }
   </style>
 </head>
 <body>
@@ -253,7 +266,7 @@
       <div class="keyboard" id="keyboard" role="group" aria-label="MZ-2500キーボード"></div>
       <label class="input-highlight"><input id="highlight-keyboard" type="checkbox" checked> 実キーボードのハイライト</label>
     </div>
-    <div>
+    <div class="gamepad-controls">
     <div class="gamepad" role="group" aria-label="ATARI 2ボタンパッド">
       <select id="joy-port" aria-label="ジョイパッドの接続先"><option value="0">JOY1</option><option value="1">JOY2</option></select>
       <div class="dpad">
