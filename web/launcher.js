@@ -224,26 +224,38 @@
     const returnSetup = document.querySelector("#return-setup");
     let automaticAudioRetry = false;
     let gestureAudioRetry = false;
-    let audioRecoveryPending = false;
+    let audioRecoveryPhase = "";
 
     function recoverWebAudio(fromInput) {
         const audio = window.Module?.SDL2?.audioContext;
-        if (document.hidden || !audio || audio.state === "closed" || audioRecoveryPending) return;
+        if (document.hidden || !audio || audio.state === "closed") return;
         if (fromInput ? !gestureAudioRetry : !automaticAudioRetry) return;
+        if (audioRecoveryPhase) {
+            // A resume queued without user activation may stay pending. Retry
+            // directly inside the next gesture, without queuing another suspend.
+            if (fromInput && audioRecoveryPhase === "resuming") {
+                gestureAudioRetry = false;
+                void audio.resume().catch(() => {});
+            }
+            return;
+        }
         if (fromInput) gestureAudioRetry = false;
         else automaticAudioRetry = false;
 
         // Cover suspend and resume with the same guard. WebKit may leave
         // either promise pending while output is interrupted.
-        audioRecoveryPending = true;
+        audioRecoveryPhase = "suspending";
         void (async () => {
             try {
                 await audio.suspend().catch(() => {});
-                if (!document.hidden) await audio.resume();
+                if (!document.hidden) {
+                    audioRecoveryPhase = "resuming";
+                    await audio.resume();
+                }
             } catch {
                 // A later user gesture can retry a failed automatic attempt.
             } finally {
-                audioRecoveryPending = false;
+                audioRecoveryPhase = "";
             }
         })();
     }
