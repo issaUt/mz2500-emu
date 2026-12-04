@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MZ-2500 Web</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #15191f; color: #e9eff5; }
+    html { scrollbar-gutter: stable; }
+    body { max-width: 1020px; margin: 0 auto; padding: 24px; }
+    h1 { font-size: 1.5rem; margin: 0 0 16px; }
+    .web-version { margin-inline-start: .5em; color: #aab8c6; font-size: .65em; font-weight: 500; white-space: nowrap; }
+    main { display: grid; grid-template-columns: minmax(0, 640px) minmax(245px, 1fr); gap: 20px; }
+    canvas { display: block; width: 100%; height: auto; aspect-ratio: 640 / 448; background: #000; image-rendering: pixelated; }
+    form { background: #202732; border: 1px solid #3a4858; border-radius: 8px; padding: 16px; align-self: start; }
+    label { display: block; margin-bottom: 14px; }
+    #emm-expansion { display: inline-block; margin: 0 .4em 0 0; }
+    input { display: block; max-width: 100%; margin-top: 5px; }
+    select { display: block; margin-top: 5px; font: inherit; }
+    fieldset { border: 0; margin: 14px 0 0; padding: 0; min-width: 0; }
+    legend { padding: 0; margin-bottom: 10px; }
+    #mount { margin-top: 0; }
+    #running-boot-mode { font-weight: 600; }
+    .mount-slot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+    .mount-info { margin-top: 8px; }
+    .mount-info summary { cursor: pointer; }
+    .mount-slot select { margin: 0; }
+    .mounted-media { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 8px 0; font-size: .875rem; }
+    .mounted-media dt, .mounted-media dd { margin: 0; }
+    .mounted-media dd { overflow-wrap: anywhere; }
+    .mounted-media dd[data-empty] { color: #a6b6c5; }
+    .mounted-media dt[aria-current="true"] { color: #8bccfc; font-weight: 600; }
+    [hidden] { display: none; }
+    button { background: #8bccfc; color: #101a22; border: 0; border-radius: 5px; padding: 8px 16px; font: inherit; }
+    button:disabled { opacity: .5; }
+    .rom-row { display: grid; grid-template-columns: 1.25em minmax(0, 1fr) auto; align-items: center; gap: 6px; margin-bottom: 6px; }
+    .rom-row button { padding: 3px 8px; }
+    .rom-state { text-align: center; }
+    .boot-media { margin: 1em 0; }
+    .required-name { color: #9ce6a8; }
+    .required-name small { margin-inline-start: .4em; }
+    .boot-help { font-size: .875rem; }
+    .extensions { margin: 0 0 12px; }
+    .extension-row { display: flex; align-items: center; gap: 5px; font-size: .875rem; }
+    .extension-actions { display: flex; gap: 5px; margin-inline-start: auto; }
+    .extension-row button { padding: 4px 6px; white-space: nowrap; }
+    .machine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+    .machine-actions.media-actions { margin-top: 6px; }
+    #emm-panel { margin-top: 14px; }
+    #emm-panel .machine-actions { margin-top: 6px; }
+    #emm-file { max-width: 100%; }
+    #state-panel .machine-actions { margin-top: 0; }
+    #state-slot { margin-top: 0; max-width: 100%; }
+    #state-status { display: block; margin-top: 6px; }
+    .machine-actions button { padding: 6px 8px; font-size: .8rem; white-space: nowrap; }
+    .audio-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: .875rem; }
+    .audio-controls label { display: flex; align-items: center; gap: 6px; margin: 0; }
+    .audio-controls input { width: 6em; margin: 0; }
+    .audio-controls output { min-width: 3em; text-align: right; font-variant-numeric: tabular-nums; }
+    .audio-controls button { padding: 4px 8px; }
+    .audio-controls select { margin: 0; }
+    .audio-controls label[hidden] { display: none; }
+    .audio-controls input[type=checkbox] { width: auto; }
+    .input-highlight { display: flex; align-items: center; gap: .45em; margin-top: 8px; font-size: .875rem; }
+    .input-highlight input { margin: 0; }
+    [hidden] { display: none !important; }
+    .debug-controls, .work-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .debug-controls { margin-top: 12px; gap: 6px; font-size: .875rem; }
+    .work-tabs { gap: 6px; }
+    #debug-status { flex: 0 0 9.5em; white-space: nowrap; }
+    .debug-controls > button { padding-inline: 10px; }
+    .work-tabs button { padding: 4px 7px; white-space: nowrap; }
+    .work-tabs button { background: #293747; color: #dde9f5; }
+    .work-tabs button[aria-selected="true"] { background: #93cdf8; color: #142231; }
+    .debug-panel { margin-top: 12px; }
+    #debug-terminal-output { min-height: 5em; max-height: 16em; overflow: auto; }
+    #debug-terminal { display: flex; align-items: center; gap: 8px; max-width: 640px; }
+    #debug-terminal input { flex: 1; min-width: 0; margin: 0; font-family: monospace; }
+    .debug-panel pre { white-space: pre-wrap; color: #dbe7f3; font-size: .95rem; }
+    .debug-video-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px; }
+    .debug-video-grid label { display: inline-flex; align-items: center; gap: 6px; margin: 0 10px 0 0; }
+    .debug-video-grid label[hidden] { display: none; }
+    .debug-video-grid canvas { aspect-ratio: auto; margin-top: 8px; }
+    .input-panel { display: grid; grid-template-columns: minmax(0, 640px) auto; gap: 20px; align-items: center; margin-top: 12px; }
+    .gamepad { display: inline-flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #526276; border-radius: 18px; justify-self: start; }
+    .gamepad button { padding: 0; border-radius: 4px; touch-action: none; }
+    .dpad { display: grid; grid-template-columns: repeat(3, 1.35em); grid-template-rows: repeat(3, 1.35em); }
+    .pad-key { display: grid; place-items: center; background: #354357; color: #e9eff5; }
+    .pad-key[data-pressed] { background: #9ce6a8; color: #101a22; }
+    .pad-up { grid-area: 1 / 2; }
+    .pad-left { grid-area: 2 / 1; }
+    .pad-right { grid-area: 2 / 3; }
+    .pad-down { grid-area: 3 / 2; }
+    .pad-trigger { width: 1.7em; height: 1.7em; border-radius: 50%; }
+    .keyboard { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9em); gap: 8px; font-size: clamp(.58rem, 1.3vw, .8rem); }
+    .keyboard-block { display: grid; gap: 4px; align-content: end; }
+    .keyboard-row { display: flex; gap: 3px; }
+    .keyboard .pad-key { flex: 1; min-width: 0; min-height: 1.9em; border-radius: 3px; }
+    .keyboard button { padding: 0; touch-action: none; }
+    .keyboard .wide-key { flex: 1.65; }
+    .keyboard .space-key { flex: 5; }
+    /* Match the two 1.65-unit Shift keys and their adjacent gaps in the row above. */
+    .keyboard .space-row { padding-inline: calc(11.54% - 1.15px); }
+    .keyboard .small-key-label { font-size: .72em; white-space: nowrap; }
+    .keyboard .numeric-block .small-key-label { font-size: .62em; line-height: 1; }
+    .keyboard .function-row { margin-bottom: .6em; }
+    .keyboard .key-gap { flex: .4; }
+    .keyboard .numeric-block { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; align-content: end; }
+    .keyboard .numeric-block .keyboard-row { display: contents; }
+    .keyboard .numeric-return { grid-column: 4; grid-row: 5 / 7; }
+    .keyboard .return-row { position: relative; padding-right: 9%; }
+    .keyboard .main-return { position: absolute; right: 0; top: 0; width: calc(9% - 3px); height: calc(3.8em + 4px); }
+    .algo-ship { width: 1.45em; max-width: 90%; height: 1.45em; background: url("argo-mark-red.png") center / contain no-repeat; pointer-events: none; }
+    p { line-height: 1.5; margin-bottom: 0; }
+    @media (max-width: 780px) { main, .input-panel { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <h1>MZ-2500 Web <small class="web-version">Web v0.1.0 <span id="core-version" hidden></span></small></h1>
+  <main>
+    <div>
+      <canvas id="canvas" width="640" height="448" tabindex="0" aria-label="MZ-2500の画面"></canvas>
+      <div class="audio-controls" role="group" aria-label="音量">
+        <label>全体音量 <input id="master-volume" type="range" min="0" max="100" value="100"><output for="master-volume">100%</output></label>
+        <label>カセット音量 <input id="cassette-volume" type="range" min="0" max="100" value="100"><output for="cassette-volume">100%</output></label>
+        <button id="audio-mute" type="button" aria-pressed="false">ミュート</button>
+        <label id="tape-audio-label">CMT出力
+          <select id="tape-audio">
+            <option value="0">Rを左右に出す</option>
+            <option value="1">L/Rステレオ</option>
+            <option value="2">消音</option>
+          </select>
+        </label>
+        <label id="tape-data-audio-label" hidden><input type="checkbox" id="tape-data-audio"> CMTデータ音</label>
+      </div>
+      <div class="debug-controls" aria-label="実行制御">
+        <button id="debug-run" type="button" disabled>停止</button>
+        <button id="debug-step" type="button" disabled>1命令実行</button>
+        <output id="debug-status" aria-live="polite">未起動</output>
+        <div class="work-tabs" role="tablist" aria-label="エミュレータの操作">
+          <button id="tab-controls" type="button" role="tab" aria-selected="true" aria-controls="panel-controls">操作</button>
+          <button id="tab-debugger" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="panel-debugger">デバッガ</button>
+          <button id="tab-pcg" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="panel-video" data-memory-view="1">PCG</button>
+        <button id="tab-tvram" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="panel-video" data-memory-view="4">TVRAM</button>
+        <button id="tab-vram" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="panel-video" data-memory-view="3">VRAM</button>
+        </div>
+      </div>
+    </div>
+    <form id="setup">
+      <div id="boot-files">
+        <label for="boot-mode">起動モード
+          <select id="boot-mode">
+            <option value="0">MZ-2500</option>
+            <option value="1">MZ-2000</option>
+            <option value="2">MZ-80B</option>
+          </select>
+        </label>
+        <div class="rom-row"><span id="ipl-state" class="rom-state"></span><span class="required-name">IPL ROM<small>必須</small></span><button id="ipl-choose" type="button" aria-label="IPL ROMを参照">参照</button><input id="ipl" type="file" accept=".rom,.bin" hidden></div>
+        <div class="rom-row"><span id="kanji-state" class="rom-state"></span><span class="required-name">漢字ROM<small>必須</small></span><button id="kanji-choose" type="button" aria-label="漢字ROMを参照">参照</button><input id="kanji" type="file" accept=".rom,.bin" hidden></div>
+        <div class="rom-row"><span id="dict-state" class="rom-state"></span><span>辞書ROM（任意）</span><button id="dict-choose" type="button" aria-label="辞書ROMを参照">参照</button><input id="dict" type="file" accept=".rom,.bin" hidden></div>
+        <div class="rom-row"><span id="boot-sasi-state" class="rom-state"></span><span>SASI ROM（任意）</span><button id="boot-sasi-choose" type="button" aria-label="HDD用SASI ROMを参照">参照</button><input id="boot-sasi" type="file" accept=".rom,.bin" hidden></div>
+        <div class="boot-media">
+          <div class="rom-row"><span id="disk-state" class="rom-state"></span><span>FD1（任意）</span><span><button id="disk-clear" type="button" aria-label="FD1を解除" disabled>解除</button> <button id="disk-choose" type="button" aria-label="FD1のD88を参照">参照</button></span><input id="disk" type="file" accept=".d88" hidden></div>
+          <div class="rom-row"><span id="disk2-state" class="rom-state"></span><span>FD2（任意）</span><span><button id="disk2-clear" type="button" aria-label="FD2を解除" disabled>解除</button> <button id="disk2-choose" type="button" aria-label="FD2のD88を参照">参照</button></span><input id="disk2" type="file" accept=".d88" hidden></div>
+          <div class="rom-row"><span id="boot-tape-state" class="rom-state"></span><span>CMT（任意）</span><span><button id="boot-tape-clear" type="button" aria-label="CMTを解除" disabled>解除</button> <button id="boot-tape-choose" type="button" aria-label="CMTのWAVまたはMZTを参照">参照</button></span><input id="boot-tape" type="file" accept=".wav,.mzt" hidden></div>
+          <div class="rom-row"><span id="boot-hdd-state" class="rom-state"></span><span>HD1（任意）</span><span><button id="boot-hdd-clear" type="button" aria-label="HD1を解除" disabled>解除</button> <button id="boot-hdd-choose" type="button" aria-label="HD1のHDDイメージを参照">参照</button></span><input id="boot-hdd" type="file" accept=".hdd,.img" hidden></div>
+        </div>
+        <div class="extensions">
+          <div class="extension-row" role="group" aria-labelledby="extension-label">
+            <span id="extension-label">拡張機能</span>
+            <div class="extension-actions">
+              <button id="pico-folder" type="button">共有フォルダ</button>
+              <button id="pico-midi" type="button">MIDIを許可</button>
+            </div>
+          </div>
+          <div class="boot-help" aria-live="polite"><span id="pico-folder-status"></span> <span id="pico-midi-status"></span></div>
+        </div>
+        <p><label><input id="emm-expansion" type="checkbox"> EMM 1 MB Expansion</label></p>
+        <button id="start" disabled>起動</button>
+        <p id="boot-media-help" class="boot-help">IPL ROMと漢字ROMがあれば起動できます。FD・HD・CMTは起動後にもセットできます。</p>
+      </div>
+      <fieldset id="mount" hidden>
+        <legend id="running-boot-mode" aria-live="polite"></legend>
+        <div>メディアの交換</div>
+        <label class="mount-slot">マウント先
+          <select id="media-slot">
+            <option value="1">FD1</option>
+            <option value="2">FD2</option>
+            <option value="3">FD3</option>
+            <option value="4">FD4</option>
+            <option value="5">HD1</option>
+            <option value="6">HD2</option>
+            <option value="7">CMT</option>
+          </select>
+        </label>
+        <details class="mount-info">
+          <summary>マウント状況</summary>
+          <dl class="mounted-media" aria-label="装着中のメディア">
+            <dt>FD1</dt><dd data-mounted-slot="1">未装着</dd>
+            <dt>FD2</dt><dd data-mounted-slot="2">未装着</dd>
+            <dt>FD3</dt><dd data-mounted-slot="3">未装着</dd>
+            <dt>FD4</dt><dd data-mounted-slot="4">未装着</dd>
+            <dt>HD1</dt><dd data-mounted-slot="5">未装着</dd>
+            <dt>HD2</dt><dd data-mounted-slot="6">未装着</dd>
+            <dt>CMT</dt><dd data-mounted-slot="7">未装着</dd>
+          </dl>
+        </details>
+        <div class="machine-actions media-actions">
+          <button id="choose-media" type="button" disabled>新しいイメージを選ぶ</button>
+        </div>
+        <input id="media-file" type="file" accept=".d88" hidden>
+        <p id="hdd-rom-required" class="boot-help" hidden>起動設定でSASI ROMを指定してください。</p>
+        <div class="machine-actions">
+          <button id="ipl-reset" type="button">IPLリセット</button>
+          <button id="return-setup" type="button">起動設定に戻る</button>
+          <button id="save-screenshot" type="button">PNG保存</button>
+          <button id="copy-screenshot" type="button">画像をコピー</button>
+        </div>
+        <details id="emm-panel">
+          <summary>EMMファイル交換</summary>
+          <div class="machine-actions">
+            <button id="emm-folder" type="button">交換フォルダを選ぶ</button>
+            <output id="emm-folder-name" aria-live="polite">未設定</output>
+          </div>
+          <div class="machine-actions">
+            <button id="emm-switch" type="button">共有用EMMに交換</button>
+            <button id="emm-import" type="button" disabled>EMMへ一括取り込み</button>
+          </div>
+          <div class="machine-actions">
+            <button id="emm-export" type="button" disabled>交換フォルダへ一括書き出し</button>
+          </div>
+          <output id="emm-status" class="boot-help" aria-live="polite"></output>
+        </details>
+        <fieldset id="state-panel">
+          <legend>ステート</legend>
+          <div class="machine-actions">
+            <select id="state-slot" aria-label="ステートスロット"></select>
+            <button id="state-save" type="button" disabled>保存</button>
+            <button id="state-load" type="button" disabled>復元</button>
+          </div>
+          <output id="state-status" class="boot-help" aria-live="polite"></output>
+        </fieldset>
+        <dl class="boot-help">
+          <div><dt>共有フォルダ</dt><dd id="running-folder-status">未設定</dd></div>
+          <div><dt>MIDI</dt><dd id="running-midi-status">0ポート</dd></div>
+        </dl>
+      </fieldset>
+      <p id="status" role="status">実行環境を読み込み中です。</p>
+    </form>
+  </main>
+  <div class="input-panel" id="panel-controls" role="tabpanel" aria-labelledby="tab-controls">
+    <div>
+      <div class="keyboard" id="keyboard" role="group" aria-label="MZ-2500キーボード"></div>
+      <label class="input-highlight"><input id="highlight-keyboard" type="checkbox" checked> 実キーボードのハイライト</label>
+    </div>
+    <div>
+    <div class="gamepad" role="group" aria-label="ATARI 2ボタンパッド">
+      <select id="joy-port" aria-label="ジョイパッドの接続先"><option value="0">JOY1</option><option value="1">JOY2</option></select>
+      <div class="dpad">
+        <button type="button" class="pad-key pad-up" data-joy-mask="1" aria-label="上">↑</button>
+        <button type="button" class="pad-key pad-down" data-joy-mask="2" aria-label="下">↓</button>
+        <button type="button" class="pad-key pad-left" data-joy-mask="4" aria-label="左">←</button>
+        <button type="button" class="pad-key pad-right" data-joy-mask="8" aria-label="右">→</button>
+      </div>
+      <button type="button" class="pad-key pad-trigger" data-joy-mask="16">A</button>
+      <button type="button" class="pad-key pad-trigger" data-joy-mask="32">B</button>
+    </div>
+    <label class="input-highlight"><input id="highlight-gamepad" type="checkbox" checked> 実ジョイパッドのハイライト</label>
+    <p id="joy-read-status" class="boot-help" hidden></p>
+    <textarea id="joy-trace" aria-label="ジョイスティック診断ログ" rows="6" cols="38" readonly hidden></textarea>
+    </div>
+  </div>
+  <div class="debug-panel" id="panel-debugger" role="tabpanel" aria-labelledby="tab-debugger" hidden>
+    <pre id="debug-registers">起動するとレジスタとMMUが表示されます。</pre>
+    <pre id="debug-terminal-output" role="log">help</pre>
+    <div id="debug-terminal">
+      <label for="debug-line">Command</label>
+      <input id="debug-line" autocapitalize="off" maxlength="120" autocomplete="off" spellcheck="false" disabled>
+      <button id="debug-send" type="button" disabled>Run</button>
+    </div>
+  </div>
+  <div class="debug-panel" id="panel-video" role="tabpanel" aria-labelledby="tab-pcg" hidden>
+    <div class="debug-video-grid">
+      <div data-debug-screen>
+        <label class="debug-pcg-label">PCG <select class="debug-view"><option value="1">8色（256パターン）</option><option value="2">モノクロ（1024パターン）</option></select></label>
+        <label class="debug-page-label" hidden>ページ <select class="debug-page"></select></label>
+        <canvas width="640" height="400" aria-label="デバッグ表示1"></canvas>
+      </div>
+      <div data-debug-screen>
+        <label class="debug-page-label" hidden>ページ <select class="debug-page"></select></label>
+        <canvas width="640" height="400" aria-label="デバッグ表示2"></canvas>
+      </div>
+    </div>
+  </div>
+  <script defer src="pico.js?v=web-emm-folder"></script>
+  <script defer src="emm-fs.js?v=web-emm-exchange"></script>
+  <script defer src="launcher.js?v=web-cmt-stereo"></script>
+  <script defer src="mz2500_sdl.js?v=web-cmt-stereo"></script>
+</body>
+</html>
