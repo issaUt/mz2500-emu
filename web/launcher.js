@@ -222,6 +222,18 @@
     const mountedMedia = document.querySelectorAll("[data-mounted-slot]");
     const iplReset = document.querySelector("#ipl-reset");
     const returnSetup = document.querySelector("#return-setup");
+    // SDL exposes the context after its audio device has been opened.
+    function resumeWebAudio() {
+        const audio = window.Module?.SDL2?.audioContext;
+        if (document.hidden || !audio || audio.state === "running" || audio.state === "closed") return;
+        // Safari may require a user gesture. A rejected automatic resume is retried on input.
+        void audio.resume().catch(() => {});
+    }
+    document.addEventListener("visibilitychange", resumeWebAudio);
+    window.addEventListener("pageshow", resumeWebAudio);
+    window.addEventListener("focus", resumeWebAudio);
+    document.addEventListener("pointerup", resumeWebAudio, { capture: true, passive: true });
+    document.addEventListener("keydown", resumeWebAudio, { capture: true });
     const highlightKeyboard = document.querySelector("#highlight-keyboard");
     const highlightGamepad = document.querySelector("#highlight-gamepad");
     const mobileHighlight = window.matchMedia("(max-width: 560px), (max-width: 950px) and (pointer: coarse)");
