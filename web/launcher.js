@@ -264,14 +264,50 @@
     const padButtons = gamepad.querySelector(".gamepad-buttons");
     const dockKeyboard = document.querySelector("#keyboard");
     const dockViewport = window.matchMedia("(max-width: 560px) and (orientation: portrait)");
-    function setInputDock(docked) {
-        document.body.classList.toggle("pad-docked", docked);
-        padDockToggle.setAttribute("aria-pressed", String(docked));
-        padDockToggle.textContent = docked ? "通常配置に戻す" : "ジョイパッドを画面下に配置";
+    const inputDock = document.createElement("div");
+    inputDock.className = "input-dock";
+    inputDock.hidden = true;
+    const dockSwitch = document.createElement("div");
+    dockSwitch.className = "input-dock-switch";
+    dockSwitch.setAttribute("role", "group");
+    dockSwitch.setAttribute("aria-label", "画面下に固定する操作");
+    const dockModes = new Map();
+    for (const [mode, label] of [["pad", "ジョイパッド"], ["keyboard", "キーボード"], ["off", "固定解除"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        if (mode !== "off") button.setAttribute("aria-pressed", "false");
+        button.addEventListener("click", () => {
+            setInputDock(mode);
+            if (mode === "off") padDockToggle.focus({ preventScroll: true });
+        });
+        dockModes.set(mode, button);
+        dockSwitch.append(button);
     }
+    inputDock.append(dockSwitch);
+    dockKeyboard.append(inputDock);
+    let dockMode = "off";
+    function setInputDock(mode) {
+        if (mode === dockMode) return;
+        const mainKeyboard = dockKeyboard.querySelector(".keyboard-block:not(.numeric-block)");
+        if (dockMode === "pad") dockKeyboard.prepend(padButtons);
+        if (dockMode === "keyboard") {
+            const numericKeyboard = dockKeyboard.querySelector(".numeric-block");
+            dockKeyboard.insertBefore(mainKeyboard, numericKeyboard);
+        }
+        dockMode = mode;
+        inputDock.hidden = mode === "off";
+        if (mode === "pad") inputDock.append(padButtons);
+        if (mode === "keyboard") inputDock.append(mainKeyboard);
+        for (const name of ["pad", "keyboard"])
+            dockModes.get(name).setAttribute("aria-pressed", String(name === mode));
+        padDockToggle.hidden = mode !== "off";
+    }
+    padDockToggle.textContent = "操作を画面下に固定";
+    padDockToggle.removeAttribute("aria-pressed");
     padDockToggle.addEventListener("click", () => {
-        setInputDock(!document.body.classList.contains("pad-docked"));
-        padDockToggle.focus({ preventScroll: true });
+        setInputDock("pad");
+        dockModes.get("pad").focus({ preventScroll: true });
     });
     const joyReadStatus = document.querySelector("#joy-read-status");
     const joyTrace = document.querySelector("#joy-trace");
@@ -286,7 +322,7 @@
             mobilePadSettings.append(mobilePadToolbar, joyReadStatus);
             dockKeyboard.prepend(padButtons, mobilePadSettings);
         } else {
-            setInputDock(false);
+            setInputDock("off");
             gamepad.prepend(joyPort);
             gamepad.append(padDockToggle, padButtons);
             joyTrace.before(highlightLabel, joyReadStatus);
@@ -296,8 +332,8 @@
     dockViewport.addEventListener("change", updatePadPlacement);
     updatePadPlacement();
     new ResizeObserver(() => {
-        document.body.style.setProperty("--dock-height", padButtons.offsetHeight + "px");
-    }).observe(padButtons);
+        document.body.style.setProperty("--dock-height", inputDock.offsetHeight + "px");
+    }).observe(inputDock);
     if (new URLSearchParams(window.location.search).has("joytrace")) joyTrace.hidden = false;
     const joyTraceLines = [];
     let guestJoyReads = 0;
@@ -421,6 +457,8 @@
             key.type = "button";
             key.className = `pad-key ${width}`;
             key.textContent = label;
+            if (["HELP", "CTRL", "LOCK", "GRAPH"].includes(label))
+                key.classList.add("dock-small-key-label");
             if (["INST/DEL", "CLR/HOME", "COPY", "BREAK"].includes(label)) {
                 key.textContent = "";
                 const caption = document.createElement("span");
@@ -526,6 +564,46 @@
     let sequence = 0;
     let pending;
     const mounted = new Map();
+    const saveExit = document.querySelector("#save-exit");
+    const mediaSaveStatus = document.querySelector("#media-save-status");
+    let recoveringMedia = false;
+    let savingMedia = false;
+    let mediaSaveError = "";
+    const mediaStorage = window.createMediaStorage({
+        readFile: path => Module.FS.readFile(path),
+        changed({ saving, dirty }) {
+            savingMedia = saving;
+            mediaSaveStatus.textContent = saving ? "メディアを保存中です。完了するまでお待ちください。" :
+                dirty.length ? "未保存 " + dirty.join("・") : "変更は保存済みです。";
+            returnSetup.disabled = iplReset.disabled = saveExit.disabled = saving;
+        },
+    });
+    function registerMounted(target, disk) {
+        mounted.set(target, disk);
+        mediaStorage.register(target, {
+            ...disk,
+            async saved(file, bytes) {
+                disk.file = file;
+                const item = media.find(item => item.slot === target);
+                if (item) {
+                    item.file = file;
+                    item.bytes = bytes;
+                    item.name = disk.name;
+                    item.handle = disk.handle;
+                    if (item === bootHdd) await saveSelection(item, {
+                        file, handle: disk.handle, name: disk.name,
+                    });
+                }
+            },
+        });
+    }
+    window.addEventListener("beforeunload", event => {
+        if (mediaStorage.dirty() || savingMedia) {
+            event.preventDefault();
+            event.returnValue = "";
+        }
+    });
+
 
     const roms = media.filter(item => !item.slot);
     const bootHdd = media.find(item => item.slot === 5);
@@ -680,8 +758,8 @@
         }
         const missing = media.filter(item => !item.optional && !item.bytes);
         const loading = media.some(item => item.loading);
-        start.disabled = !ready || running || loading || missing.length > 0;
-        if (!ready || running) return;
+        start.disabled = !ready || running || recoveringMedia || loading || missing.length > 0;
+        if (!ready || running || recoveringMedia) return;
         const messages = media.filter(item => item.loading || item.error || missing.includes(item))
             .map(item => `${item.label}：${item.error || (item.loading ? "読み込み中" : "未選択")}`);
         if (bootHdd.bytes && !bootSasi.bytes) {
@@ -691,15 +769,17 @@
         if (storageUnavailable) status.textContent += " 次回起動用のファイルを保存できませんでした。";
     }
 
-    async function pickHdd() {
+    async function pickDisk(target = 5) {
         const [handle] = await window.showOpenFilePicker({
-            types: [{ description: "HDD image", accept: { "application/octet-stream": [".hdd", ".img"] } }],
+            types: [{ description: target <= 4 ? "D88 image" : "HDD image",
+                accept: { "application/octet-stream": target <= 4 ? [".d88"] : [".hdd", ".img"] } }],
             multiple: false,
         });
         const mode = { mode: "readwrite" };
         const writable = await handle.requestPermission(mode).catch(() => "denied") === "granted";
         const file = await handle.getFile();
-        if (!file.size || file.size % 256) throw new Error("256バイトセクタのHDDイメージを選んでください。");
+        if (target >= 5 && (!file.size || file.size % 256))
+            throw new Error("256バイトセクタのHDDイメージを選んでください。");
         return { handle: writable ? handle : undefined, file };
     }
 
@@ -777,7 +857,7 @@
         await requestEmm(bytes => {
             let updated = bytes;
             for (const { name, data } of contents)
-                updated = emmFs.insert(updated, name, data, window.webPico.encodeFilename);
+                updated = emmFs.insert(updated, name, data);
             bytes.set(updated);
         });
         emmStatus.textContent = `${files.length}件をEMMに取り込みました。`;
@@ -836,32 +916,24 @@
             }
             return sharedMounted;
         },
-        hddWritable(unit) { return Boolean(mounted.get(unit + 5)?.handle); },
-        async writeHdd(unit, offset, bytes) {
-            const disk = mounted.get(unit + 5);
-            if (!disk?.handle) return false;
-            let writer;
+        mediaWritable(target) {
+            if (pending?.slot === target) return Boolean(pending.handle);
+            return mediaStorage.writable(target);
+        },
+        hddWritable(unit) { return Module.mediaWritable(unit + 5); },
+        markMediaDirty(target) { return mediaStorage.markDirty(target); },
+        async flushMedia(target = 0) {
+            mediaSaveError = "";
             try {
-                const file = await disk.handle.getFile();
-                if (file.size !== disk.file.size || file.lastModified !== disk.file.lastModified)
-                    throw new Error("PC上でHDDイメージが変更されました。");
-                writer = await disk.handle.createWritable({ keepExistingData: true, mode: "exclusive" });
-                await writer.write({ type: "write", position: offset, data: bytes });
-                await writer.close();
-                writer = undefined;
-                disk.file = await disk.handle.getFile();
-                if (unit === 0 && bootHdd.handle === disk.handle) {
-                    bootHdd.file = disk.file;
-                    bootHdd.bytes.set(bytes, offset);
-                }
+                await mediaStorage.flush(target);
                 return true;
             } catch (error) {
-                if (writer) await writer.abort().catch(() => {});
-                status.textContent = `HDDの書き戻しに失敗しました。 ${error.message}`;
+                mediaSaveError = error.message + " メモリ上の変更は保持しています。再試行してください。";
+                status.textContent = mediaSaveError;
                 return false;
             }
         },
-        pico: window.webPico,
+        serial: window.webSerial,
         bootMode: () => Number(bootMode.value),
         setBootMode,
         showMachineMode,
@@ -918,22 +990,24 @@
         emmExpansion() { return emmExpansion.checked ? 1 : 0; },
         setEmmExpansion(enabled) { emmExpansion.checked = Boolean(enabled); },
         mountedMediaName(target) { return mounted.get(target)?.name ?? ""; },
-        menuResetPending() { return pending?.slot === 8 || pending?.slot === 9; },
+        menuResetPending() { return pending?.slot >= 8; },
         mediaEjected(target) {
             const current = mounted.get(target);
             if (current) Module.FS.unlink(current.path);
+            mediaStorage.remove(target);
             mounted.delete(target);
             updateMount();
         },
         chooseMedia(target) {
+            if (pending || savingMedia) return;
             slot.value = String(target);
             updateMount();
             if (chooseMedia.disabled) {
                 status.textContent = "\u8d77\u52d5\u8a2d\u5b9a\u3067 SASI ROM \u3092\u6307\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044\u3002";
                 return;
             }
-            if ((target === 5 || target === 6) && window.showOpenFilePicker) {
-                selectRunningHdd(target);
+            if (target <= 6 && window.showOpenFilePicker) {
+                selectRunningDisk(target);
                 return;
             }
             try {
@@ -944,10 +1018,23 @@
                 status.textContent = "\u300c\u65b0\u3057\u3044\u30a4\u30e1\u30fc\u30b8\u3092\u9078\u3076\u300d\u3092\u62bc\u3057\u3066\u304f\u3060\u3055\u3044\u3002";
             }
         },
-        locateFile: (path, prefix) => prefix + path + (path.endsWith(".wasm") ? "?v=web-pcg-palette" : ""),
+        locateFile: (path, prefix) => prefix + path + (path.endsWith(".wasm") ? "?v=web-media-save-1" : ""),
         machineStopped() {
+            void window.webSerial.disconnect();
             showMachineMode(0);
-            if (!running) return;
+            if (!running && !recoveringMedia) return;
+            if (mediaStorage.dirty()) {
+                recoveringMedia = true;
+                running = false;
+                pending = undefined;
+                setExecutionState("idle", 0);
+                start.disabled = true;
+                saveExit.disabled = false;
+                status.textContent = "未保存のメディアを保持しています。「終了して保存」で保存を再試行してください。";
+                return;
+            }
+            recoveringMedia = false;
+            for (const [target] of mounted) mediaStorage.remove(target);
             for (const path of [...media.map(item => item.path), ...Array.from(mounted.values(), item => item.path)]) {
                 if (Module.FS.analyzePath(path).exists) Module.FS.unlink(path);
             }
@@ -974,7 +1061,6 @@
             mount.disabled = false;
             mount.hidden = joyReadStatus.hidden = true;
             document.querySelector("#boot-files").hidden = false;
-            window.webPico?.lockSetup(false);
             updateStart();
             start.focus();
         },
@@ -1056,15 +1142,16 @@
         mediaComplete(ok, message) {
             const request = pending;
             pending = undefined;
-            if (request.slot === 8) {
-                status.textContent = "IPLリセットを実行しました。";
+            if (request.slot >= 8) {
+                if (ok) status.textContent = request.slot === 8 ?
+                    "IPLリセットを実行しました。" : Module.UTF8ToString(message);
                 mount.disabled = false;
                 return;
             }
             if (ok) {
                 const previous = mounted.get(request.slot);
                 if (previous) Module.FS.unlink(previous.path);
-                mounted.set(request.slot, { path: request.path, name: request.name, handle: request.handle, file: request.file });
+                registerMounted(request.slot, { path: request.path, name: request.name, handle: request.handle, file: request.file });
                 if (request.slot === 5) {
                     bootHdd.bytes = request.bytes;
                     bootHdd.handle = request.handle;
@@ -1077,7 +1164,8 @@
             } else {
                 Module.FS.unlink(request.path);
             }
-            status.textContent = `${request.name} — ${Module.UTF8ToString(message)}`;
+            status.textContent = !ok && mediaSaveError ? mediaSaveError :
+                `${request.name} — ${Module.UTF8ToString(message)}`;
             mount.disabled = false;
         },
     };
@@ -1085,9 +1173,9 @@
     for (const item of media) {
         const input = document.getElementById(item.id);
         document.getElementById(`${item.id}-choose`).addEventListener("click", async () => {
-            if (item !== bootHdd || !window.showOpenFilePicker) { input.click(); return; }
+            if (!item.slot || item.slot === 7 || !window.showOpenFilePicker) { input.click(); return; }
             try {
-                const { handle, file } = await pickHdd();
+                const { handle, file } = await pickDisk(item.slot);
                 await readSelection(file, handle);
             } catch (error) {
                 if (error.name !== "AbortError") status.textContent = error.message;
@@ -1109,6 +1197,10 @@
                 if (item.selectedFile !== file) return;
                 item.bytes = bytes;
                 item.name = file.name;
+                if (item.slot && item.slot <= 6) {
+                    item.file = file;
+                    item.handle = handle;
+                }
                 if (!item.slot) saveSelection(item, { bytes, name: file.name });
                 if (item === bootHdd) {
                     item.handle = handle;
@@ -1146,7 +1238,7 @@
             const request = store.get(item.id);
             request.onsuccess = async () => {
                 const saved = request.result;
-                if (item.selectionChanged || running || !saved) return;
+                if (item.selectionChanged || running || recoveringMedia || !saved) return;
                 item.loading = true;
                 updateStart();
                 try {
@@ -1185,7 +1277,6 @@
         };
         try {
             setExecutionState("running", 0);
-            window.webPico?.lockSetup(true);
             updateStart();
             document.querySelector("#boot-files").hidden = true;
             for (const item of media) {
@@ -1193,7 +1284,7 @@
                 if (item.slot === 7) item.path = /\.mzt$/i.test(item.name) ? "/CMT.MZT" : "/CMT.WAV";
                 Module.FS.writeFile(item.path, item.bytes, { canOwn: true });
                 if (item.id === "boot-sasi") hasSasi = true;
-                if (item.slot) mounted.set(item.slot, { path: item.path, name: item.name, handle: item.handle, file: item.file });
+                if (item.slot) registerMounted(item.slot, { path: item.path, name: item.name, handle: item.handle, file: item.file });
             }
             mount.hidden = false;
             joyReadStatus.hidden = false;
@@ -1265,22 +1356,30 @@
         }, "image/png");
     });
     iplReset.addEventListener("click", () => {
+        if (pending || savingMedia) return;
         pending = { slot: 8 };
         if (paused) debugCommand = 2;
         mount.disabled = true;
         screen.focus();
     });
-    returnSetup.addEventListener("click", () => {
+    function stopAndSave() {
+        if (pending || savingMedia) return;
+        if (recoveringMedia) {
+            void Module.flushMedia().then(ok => { if (ok) Module.machineStopped(); });
+            return;
+        }
         pending = { slot: 9 };
         if (paused) debugCommand = 2;
         mount.disabled = true;
-        status.textContent = "エミュを停止しています。";
-    });
+        status.textContent = "メディアを保存してエミュを終了します。";
+    }
+    returnSetup.addEventListener("click", stopAndSave);
+    saveExit.addEventListener("click", stopAndSave);
 
-    async function selectRunningHdd(target) {
+    async function selectRunningDisk(target) {
         mount.disabled = true;
         try {
-            const { handle, file } = await pickHdd();
+            const { handle, file } = await pickDisk(target);
             await stageMount(target, file, handle);
         } catch (error) {
             if (error.name !== "AbortError") status.textContent = error.message;
@@ -1290,6 +1389,10 @@
 
     async function stageMount(target, file, handle) {
         if (!file) return;
+        if (pending || savingMedia || recoveringMedia) {
+            status.textContent = "メディアの処理が完了してから選び直してください。";
+            return;
+        }
 
         const extension = target <= 4 ? "d88" : target <= 6 ? "hdd" : /\.mzt$/i.test(file.name) ? "mzt" : "wav";
         const path = `/media-${++sequence}.${extension}`;

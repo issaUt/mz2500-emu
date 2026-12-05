@@ -23,8 +23,16 @@ int main(int argc,char**argv){
  begin(f,0x80,1);
  for(unsigned i=0;i<256;++i)check((f.read(0xdb,2800+192*i)^255)==0x33);
  check(f.read(0xd8,100000)==0xff);
+ // Polling during the initial search must leave the start of the sector intact.
+ auto delayed_image = disk();
+ delayed_image[0x2c0] = 0x42;
+ BootFloppy delayed(delayed_image);
+ begin(delayed,0x94,1);
+ check((delayed.read(0xd8,3000)&3)==2);
+ check((delayed.read(0xd8,3400)&3)==0);
+ check((delayed.read(0xdb,3400)^255)==0x42);
  // Verify-mode read-multiple advances without consuming the data register.
- begin(f,0x90,1);check((f.read(0xda,52000)^255)==2);check((f.read(0xd8,52000)&4)==0);f.write(0xd8,0x2f,52000);
+ begin(f,0x90,1);check((f.read(0xda,53500)^255)==2);check((f.read(0xd8,53500)&4)==0);f.write(0xd8,0x2f,53500);
  // Partial sector is never published, including force interrupt.
  begin(f,0xa0,1);data(f,0x44,100);f.write(0xd8,0x2f,50000);check(commits==1&&b[0x2c0]==0x33);
  // Persistence failure reports write fault and leaves in-memory and on-disk bytes unchanged.

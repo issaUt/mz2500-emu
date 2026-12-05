@@ -21,11 +21,11 @@ public:
         if (selection & 0x40) pit_vector = value;
     }
 
-    bool pending(bool sound_irq) const { return display_pending(sound_irq) || (pit_pending && pit_enabled); }
+    bool pending() const { return display_pending() || (pit_pending && pit_enabled); }
 
-    std::uint8_t acknowledge(bool sound_irq)
+    std::uint8_t acknowledge()
     {
-        if (display_pending(sound_irq)) {
+        if (display_pending()) {
             crtc_pending = false;
             return display_vector;
         }
@@ -40,8 +40,8 @@ public:
     }
 
 private:
-    // Preserve the probe's existing YM2203 interrupt route.
-    bool display_pending(bool sound_irq) const { return display_irq_enabled && (crtc_pending || sound_irq); }
+    // IC32 (YM2203) pin 25 is unconnected on the MZ-2500.
+    bool display_pending() const { return display_irq_enabled && crtc_pending; }
     bool crtc_pending = false;
     bool pit_pending = false;
     bool pit_enabled = false;

@@ -1,4 +1,4 @@
-# MZ-2500 Emulator Core v0.1.0 WSL向けSDLソース候補
+# MZ-2500 Emulator Core v0.1.1 WSL向けSDLソース
 
 Ubuntu on WSLで動くSDL版のビルド用ソースです。
 

@@ -14,11 +14,11 @@ ho-oginoさんの開発されている SLANGクロスコンパイラと シャ�
 
 今後は、SLANGやBASIC-M25向けのコンパイラ、MMLコンパイラ、画像変換などのツールから、生成したデータをエミュレータで試すまでの手順をつなげていく予定です。
 
-## 初回公開版 v0.1.0
+## Core v0.1.1 / Web v0.1.2
 
 | 版 | 配布内容 |
 | --- | --- |
-| Web | ブラウザで動くエミュレータ。共有フォルダなどの機能にはChromeを使用します。 [Web版の使い方](manual/README.md#web版) |
+| Web | ブラウザで動くエミュレータ。EMMファイル交換にはChromeを使用します。 [Web版の使い方](manual/README.md#web版) |
 | Windows | 実行用ZIP。展開後に `mz2500_sdl.exe` をダブルクリックして起動します。 [Windows利用案内](manual/WINDOWS-GUIDE.md) |
 | WSL | SDL版のソースとビルド手順。 [WSLビルド手順](manual/WSL-BUILD.md) |
 
@@ -35,6 +35,6 @@ Web版開発のきっかけをくださったho-oginoさん、実機の挙動を
 ## 公開リンク
 
 - [Web版を開く](https://issaut.github.io/mz2500-emu/web/)
-- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.0)
+- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.1)
 - [WSL向けSDL版ソース](wsl-source/)
 - [変更履歴](ChangeLog.md)

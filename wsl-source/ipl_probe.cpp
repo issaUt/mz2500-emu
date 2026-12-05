@@ -29,6 +29,7 @@
 #include "state_archive.h"
 #include "state_slots.h"
 #ifdef __EMSCRIPTEN__
+#include "web_serial.h"
 extern "C" EMSCRIPTEN_KEEPALIVE const char* mz2500_core_version()
 {
     return MZ2500_CORE_VERSION;
@@ -85,8 +86,10 @@ EM_JS(int, web_debug_video_request, (unsigned panel), { return Module.debugVideo
 EM_JS(void, web_debug_video_pages, (unsigned panel, unsigned count), { Module.debugVideoPages(panel, count); });
 EM_JS(int, web_debug_registers_visible, (), { return Module.debugRegistersVisible(); });
 EM_JS(void, web_debug_registers, (const char* text), { Module.debugRegisters(UTF8ToString(text)); });
-EM_JS(void, web_debug_video, (unsigned panel, int mode, const std::uint8_t* data, unsigned size), {
-    Module.debugVideo(panel, mode, HEAPU8.subarray(data, data + size));
+EM_JS(void, web_debug_video, (unsigned panel, int mode, const std::uint8_t* data, unsigned size,
+    const std::uint8_t* palette, unsigned palette_size), {
+    Module.debugVideo(panel, mode, HEAPU8.subarray(data, data + size),
+        palette_size ? HEAPU8.subarray(palette, palette + palette_size) : null);
 });
 EM_JS(void, web_debug_paused, (int paused, unsigned pc), { Module.debugPaused(paused, pc); });
 EM_JS(void, web_show_machine_mode, (int mode), { Module.showMachineMode(mode); });
@@ -96,9 +99,9 @@ EM_JS(void, web_read_media_name, (unsigned slot, char* output, unsigned capacity
 EM_JS(void, web_media_ejected, (unsigned slot), { Module.mediaEjected(slot); });
 EM_JS(int, web_boot_mode, (), { return Module.bootMode(); });
 EM_JS(int, web_hdd_writable, (unsigned unit), { return Module.hddWritable(unit); });
-EM_ASYNC_JS(int, web_hdd_write, (unsigned unit, double offset, const uint8_t* data, unsigned length), {
-    return await Module.writeHdd(unit, offset, HEAPU8.slice(data, data + length));
-});
+EM_JS(int, web_media_writable, (unsigned slot), { return Module.mediaWritable(slot) ? 1 : 0; });
+EM_JS(int, web_media_dirty, (unsigned slot), { return Module.markMediaDirty(slot) ? 1 : 0; });
+EM_ASYNC_JS(int, web_media_flush, (unsigned slot), { return await Module.flushMedia(slot); });
 EM_JS(void, web_set_boot_mode, (int mode), { Module.setBootMode(mode); });
 EM_JS(int, web_monitor_mode, (), { return Module.monitorMode(); });
 EM_JS(void, web_set_monitor_mode, (int mode), { Module.setMonitorMode(mode); });
@@ -166,6 +169,10 @@ struct SdlLaunch {
     std::array<std::filesystem::path, 4> floppy;
     std::array<std::filesystem::path, 2> hdd;
     std::string host;
+#ifdef _WIN32
+    std::string serial_port, serial_peer;
+    bool start_serial_listening = false;
+#endif
     std::array<bool, 2> hdd_readonly{true, true};
     std::array<bool, 4> fdd_readonly{true,true,true,true};
     bool host_enabled = true, midi_enabled = false, joystick_enabled = true;
@@ -221,10 +228,81 @@ int main(int argc, char** argv)
     std::uint64_t tick = 0;
 #ifdef MZ2500_SDL
     cassette.reset_clock();
+#ifdef __EMSCRIPTEN__
+    WebSerial web_serial;
+#endif
+#ifdef _WIN32
+    auto serial = std::make_unique<WindowsSerial>();
+    terminal.serial_port.clear();
+    terminal.serial_listening = false;
+    DWORD serial_error = ERROR_SUCCESS;
+    const auto connect_serial = [&](const std::string& port, const std::string& peer = {}) {
+        auto next = std::make_unique<WindowsSerial>();
+        if (!next->open(port)) {
+            serial_error = GetLastError();
+            return false;
+        }
+        if (!peer.empty()) {
+            for (unsigned retry = 0; retry < 40 && !com0com_listener::visible(peer); ++retry)
+                SDL_Delay(50);
+            if (!com0com_listener::visible(peer)) {
+                serial_error = ERROR_FILE_NOT_FOUND;
+                return false;
+            }
+        }
+        next->inherit_configuration(*serial);
+        serial = std::move(next);
+        launch.serial_port = port;
+        launch.serial_peer = peer;
+        terminal.serial_listening = !peer.empty();
+        terminal.serial_port = peer.empty() ? port : peer;
+        if (peer.empty()) std::fprintf(stderr, "RS-232C connected: %s\n", port.c_str());
+        else std::fprintf(stderr, "RS-232C listening: %s\n", peer.c_str());
+        return true;
+    };
+    const auto start_serial_listener = [&]() -> const char* {
+        using namespace com0com_listener;
+        if (const auto peer = registered_peer(); !peer.empty())
+            return connect_serial(endpoint, peer) ? nullptr :
+                "Cannot start the COM listener. Check whether the pair is in use.";
+        const auto setup = setup_path();
+        if (setup.empty()) return "com0com driver and setup tool are required.";
+        auto listing = list(setup);
+        if (listing.canceled) return "COM listener setup canceled.";
+        if (!listing.success) return "Cannot inspect com0com ports.";
+        std::istringstream existing(listing.output);
+        auto peer = peer_port(existing);
+        if (peer.empty()) {
+            if (listing.output.find("PortName=MZ2500EMU") != std::string::npos)
+                return "The existing emulator pair has incompatible port settings.";
+            const auto result = run_setup(setup,
+                L"--wait 15 install PortName=MZ2500EMU,ExclusiveMode=yes,EmuBR=yes "
+                L"PortName=COM#,PlugInMode=yes,EmuOverrun=yes", true);
+            if (result.canceled) return "COM listener setup canceled.";
+            if (!result.success) return "Cannot create a com0com port pair.";
+            listing = list(setup);
+            if (listing.canceled) return "COM listener setup canceled.";
+            if (!listing.success) return "Pair created, but cannot read its COM number.";
+            std::istringstream created(listing.output);
+            peer = peer_port(created);
+            if (peer.empty()) return "Pair created, but no external COM port was assigned.";
+        }
+        return connect_serial(endpoint, peer) ? nullptr :
+            "Cannot start the COM listener. Check whether the pair is in use.";
+    };
+    if (launch.start_serial_listening) {
+        launch.start_serial_listening = false;
+        if (const auto* error = start_serial_listener()) return sdl_startup_error(error, 1);
+    }
+    if (!serial->connected() && !launch.serial_port.empty() && !connect_serial(launch.serial_port, launch.serial_peer)) {
+        return sdl_startup_error("Cannot open serial port " + launch.serial_port +
+            " (Windows error " + std::to_string(serial_error) + ").", 1);
+    }
+#endif
     const bool video_expansion = argc < 2 || std::string_view(argv[argc - 1]) != "--no-mz1r27";
     if (!video_expansion) --argc;
     if (argc != 4 && !(argc == 7 && std::string_view(argv[4]) == "--hdd")) {
-        std::fputs("usage: mz2500_sdl IPL.ROM boot.D88 KANJI.ROM [--hdd image.HDD SASI.ROM] [--no-mz1r27]\n", stderr);
+        std::fputs("usage: mz2500_sdl IPL.ROM boot.D88 KANJI.ROM [--hdd image.HDD SASI.ROM] [--no-mz1r27] [--boot-mode mz2500|mz2000|mz80b]\n", stderr);
         return 2;
     }
     constexpr bool continue_boot = true;
@@ -266,8 +344,8 @@ int main(int argc, char** argv)
     unsigned break_reads = 0;
     BootSasi sasi;
 #ifdef __EMSCRIPTEN__
-    sasi.set_write_through([](unsigned unit, std::uint64_t offset, const auto& data) {
-        return web_hdd_write(unit, static_cast<double>(offset), data.data(), data.size()) != 0;
+    sasi.set_write_through([](unsigned unit, std::uint64_t, const auto&) {
+        return web_media_dirty(unit + 5) != 0;
     });
 #endif
     std::array<std::uint64_t, 2> hdd_activity_until{};
@@ -371,11 +449,23 @@ int main(int argc, char** argv)
         BootFloppy(images[3], idle_force_type1)};
     for(unsigned unit=0;unit<drives.size();++unit) {
         drives[unit].set_writer([&,unit](const auto& replacement) {
+#ifdef __EMSCRIPTEN__
+            if (!web_media_writable(unit + 1)) return false;
+#endif
             if (!save_floppy_image(launch.floppy[unit],images[unit],replacement)) return false;
-            images[unit]=replacement;return true;
+            images[unit]=replacement;
+#ifdef __EMSCRIPTEN__
+            return web_media_dirty(unit + 1) != 0;
+#else
+            return true;
+#endif
         });
         drives[unit].media_changed();
         // Check the image's own protection and filesystem access before enabling writes.
+#ifdef __EMSCRIPTEN__
+        if (!web_media_writable(unit + 1))
+            launch.fdd_readonly[unit] = terminal.fdd_write_protected[unit] = true;
+#endif
         if(!launch.fdd_readonly[unit]) {
             if(floppy_writable(launch.floppy[unit],images[unit]) && drives[unit].set_write_protected(false)) {}
             else terminal.fdd_write_protected[unit]=true;
@@ -397,10 +487,16 @@ int main(int argc, char** argv)
         const auto new_path=std::filesystem::u8path(menu_path(path));
         const bool intrinsic=path && replacement[0x1a]!=0;
         if(path && !launch.fdd_readonly[drive] && !intrinsic && !floppy_writable(new_path,replacement)) return false;
+#ifdef __EMSCRIPTEN__
+        if (!web_media_flush(drive + 1)) return false;
+#endif
         launch.floppy[drive] = new_path;
         terminal.floppy_names[drive] = new_path.filename().u8string();
         images[drive].swap(replacement);
         drives[drive].media_changed();
+#ifdef __EMSCRIPTEN__
+        if (!web_media_writable(drive + 1)) launch.fdd_readonly[drive] = true;
+#endif
         drives[drive].set_write_protected(launch.fdd_readonly[drive] || intrinsic);
         terminal.fdd_write_protected[drive]=launch.fdd_readonly[drive] || intrinsic;
 #ifdef __EMSCRIPTEN__
@@ -424,6 +520,25 @@ int main(int argc, char** argv)
     std::function<bool()> open_debugger;
 #endif
     const auto apply_setting = [&](SdlSetting action, unsigned drive, const char* value) -> const char* {
+#ifdef _WIN32
+        if (action == SdlSetting::DisconnectSerial) {
+            serial->close();
+            launch.serial_port.clear();
+            launch.serial_peer.clear();
+            terminal.serial_port.clear();
+            terminal.serial_listening = false;
+            return "RS-232C disconnected.";
+        }
+        if (action == SdlSetting::ListenSerial) {
+            if (terminal.serial_listening) return "COM listener is already open.";
+            const auto* error = start_serial_listener();
+            return error ? error : "Open the displayed COM port in your terminal app.";
+        }
+        if (action == SdlSetting::ConnectSerial) {
+            if (terminal.serial_port == value) return "COM port is already open.";
+            return connect_serial(value) ? "COM port opened." : "Cannot open COM port. Check whether it is in use.";
+        }
+#endif
 #ifndef __EMSCRIPTEN__
         if (action == SdlSetting::New2D || action == SdlSetting::New2DD) {
             if (drive >= drives.size() || drives[drive].writing_sector()) return "FD is writing. Create canceled.";
@@ -504,6 +619,12 @@ int main(int argc, char** argv)
             if(drive>=drives.size()) return "Invalid FDD drive.";
             if(drives[drive].reading_sector()) return "FDD is busy; wait for I/O to finish.";
             const bool protect=!terminal.fdd_write_protected[drive];
+#ifdef __EMSCRIPTEN__
+            if (!protect && !web_media_writable(drive + 1))
+                return "Select D88 with browser write permission.";
+            if (protect && !web_media_flush(drive + 1))
+                return "D88 save failed; disk retained.";
+#endif
             if(!protect && !floppy_writable(launch.floppy[drive],images[drive]))
                 return "D88 is protected or cannot be opened for writing.";
             if(!drives[drive].set_write_protected(protect)) return "Cannot change FDD protection.";
@@ -517,6 +638,7 @@ int main(int argc, char** argv)
             const bool protect = !launch.hdd_readonly[drive];
 #ifdef __EMSCRIPTEN__
             if (!protect && !web_hdd_writable(drive)) return "Select HDD with browser write permission.";
+            if (protect && !web_media_flush(drive + 5)) return "HDD save failed; disk retained.";
 #endif
             if (!launch.hdd[drive].empty() && !sasi.open(launch.hdd[drive], !protect, drive))
                 return "Cannot change HDD protection; previous setting retained.";
@@ -525,6 +647,9 @@ int main(int argc, char** argv)
             return protect ? "HDD write protection ON (read-only)." : "HDD write protection OFF (read/write).";
         }
         if (action == SdlSetting::HardDisk) {
+#ifdef __EMSCRIPTEN__
+            if (drive >= launch.hdd.size() || sasi.busy()) return "HDD is busy; wait for I/O to finish.";
+#endif
             if (sasi_rom.empty()
 #ifdef __EMSCRIPTEN__
                 && !std::filesystem::exists("/SASI.ROM")
@@ -533,9 +658,16 @@ int main(int argc, char** argv)
             const auto path = std::filesystem::u8path(menu_path(value));
             BootSasi probe;
             if (path.empty() || !probe.open(path, !launch.hdd_readonly[drive])) return "Cannot open HDD with the selected write protection.";
+#ifdef __EMSCRIPTEN__
+            if (!web_media_flush(drive + 5)) return "HDD save failed; disk retained.";
+#endif
             launch.hdd[drive] = path;
             preferences.set("hd" + std::to_string(drive + 1), std::filesystem::absolute(path).u8string());
         } else if (action == SdlSetting::EjectHardDisk) {
+#ifdef __EMSCRIPTEN__
+            if (drive >= launch.hdd.size() || sasi.busy()) return "HDD is busy; wait for I/O to finish.";
+            if (!web_media_flush(drive + 5)) return "HDD save failed; disk retained.";
+#endif
             launch.hdd[drive].clear();
             preferences.set("hd" + std::to_string(drive + 1), "");
 #ifdef __EMSCRIPTEN__
@@ -713,7 +845,14 @@ int main(int argc, char** argv)
             if (!view) continue;
             if (view <= 2) {
                 web_debug_video_pages(panel, 0);
-                web_debug_video(panel, view, pcg.data(), pcg.size());
+                const bool expanded = view == 1 && graphics.uses_expanded_palette(raster_text(tick).expanded_palette);
+                std::array<std::uint8_t, 8 * 3> rgb{};
+                if (expanded) {
+                    const auto palette = graphics.expanded_text_palette();
+                    for (unsigned i = 0; i < palette.size(); ++i)
+                        std::copy(palette[i].begin(), palette[i].end(), rgb.begin() + i * 3);
+                }
+                web_debug_video(panel, view, pcg.data(), pcg.size(), rgb.data(), expanded ? rgb.size() : 0);
                 continue;
             }
             const auto state = raster_text(tick);
@@ -733,7 +872,7 @@ int main(int argc, char** argv)
             } else {
                 terminal.debug_render_text(pixels, state, graphics, page);
             }
-            web_debug_video(panel, view, pixels, web_video_buffer.size());
+            web_debug_video(panel, view, pixels, web_video_buffer.size(), nullptr, 0);
         }
     };
 #endif
@@ -824,6 +963,12 @@ int main(int argc, char** argv)
 #endif
     state_action = [&](bool saving, unsigned slot, bool confirmed) -> const char* {
         if (reset_requested || ram_reset_requested) return "Close menu to complete reset first.";
+#ifdef __EMSCRIPTEN__
+        if (web_serial.connected()) return "Disconnect RS-232C before saving or loading a state.";
+#endif
+#ifdef _WIN32
+        if (serial->connected()) return "State save/load unavailable while RS-232C is connected.";
+#endif
 #ifdef MZ2500_SDL_PICO
         if (const auto* reason = pico.state_busy_reason()) return reason;
 #endif
@@ -1004,6 +1149,12 @@ int main(int argc, char** argv)
         if (tick == (continue_boot ? 120000000 : 60000000)) break;
 #endif
         const auto frame_clock = tick % frame_clocks;
+#if defined(MZ2500_SDL) && defined(_WIN32)
+        if (serial->connected() && tick % (BootAudio::cpu_hz / 10000) == 0) serial->poll(tick);
+#endif
+#ifdef __EMSCRIPTEN__
+        if (tick % (BootAudio::cpu_hz / 10000) == 0) web_serial.poll(tick);
+#endif
 #ifdef MZ2500_SDL
         auto& floppy = drives[fd_drive];
 #endif
@@ -1089,8 +1240,15 @@ int main(int argc, char** argv)
                 reset_requested = true;
                 web_media_complete(true, "Restarting IPL.");
             } else if (media_slot == 9) {
-                if (shared_emm) web_emm_sync(emm.standard_data(), BootEmm::standard_bytes, 2);
-                return 0;
+                const bool writing = sasi.busy() || std::any_of(drives.begin(), drives.end(),
+                    [](const auto& drive) { return drive.writing_sector(); });
+                if (!writing) {
+                    if (web_media_flush(0)) {
+                        if (shared_emm) web_emm_sync(emm.standard_data(), BootEmm::standard_bytes, 2);
+                        return 0;
+                    }
+                    web_media_complete(false, "Media save failed. Changes retained; retry.");
+                }
             }
 #endif
 #ifdef __EMSCRIPTEN__
@@ -1189,7 +1347,12 @@ int main(int argc, char** argv)
                 settings_save_failed = true;
                 std::fputs("Could not save mz2500-sdl.ini next to the executable.\n", stderr);
             }
-            if (result == 0) return 0;
+            if (result == 0) {
+#ifdef __EMSCRIPTEN__
+                if (!web_media_flush(0)) continue;
+#endif
+                return 0;
+            }
             if (reset_requested) {
 #ifdef __EMSCRIPTEN__
                 if (shared_emm) web_emm_sync(emm.standard_data(), BootEmm::standard_bytes, 2);
@@ -1240,9 +1403,24 @@ int main(int argc, char** argv)
             if (cpu_phase < BootAudio::cpu_hz) continue;
             cpu_phase -= BootAudio::cpu_hz;
 #endif
-            if (interrupts.pending(audio.irq_pending())) pins |= Z80_INT;
+            bool irq_pending = interrupts.pending();
+#if defined(MZ2500_SDL) && defined(_WIN32)
+            irq_pending = serial->interrupt_pending() ||
+                (irq_pending && !serial->interrupt_in_service());
+#endif
+#ifdef __EMSCRIPTEN__
+            irq_pending = web_serial.interrupt_pending() ||
+                (irq_pending && !web_serial.interrupt_in_service());
+#endif
+            if (irq_pending) pins |= Z80_INT;
             else pins &= ~Z80_INT;
             pins = z80_tick(&cpu, pins);
+#if defined(MZ2500_SDL) && defined(_WIN32)
+            if (pins & Z80_RETI) serial->reti();
+#endif
+#ifdef __EMSCRIPTEN__
+            if (pins & Z80_RETI) web_serial.reti();
+#endif
 #ifdef __EMSCRIPTEN__
             if ((web_stop_at_instruction || debugger.has_breakpoints()) &&
                 z80_opdone(&cpu) && (pins & Z80_MREQ) &&
@@ -1308,7 +1486,17 @@ int main(int argc, char** argv)
         }
         const auto address = Z80_GET_ADDR(pins);
         if ((pins & (Z80_IORQ | Z80_M1)) == (Z80_IORQ | Z80_M1)) {
-            Z80_SET_DATA(pins, interrupts.acknowledge(audio.irq_pending()));
+#ifdef __EMSCRIPTEN__
+            const unsigned vector = web_serial.interrupt_pending() ?
+                web_serial.acknowledge() : interrupts.acknowledge();
+            Z80_SET_DATA(pins, vector);
+#elif defined(MZ2500_SDL) && defined(_WIN32)
+            const unsigned vector = serial->interrupt_pending() ?
+                serial->acknowledge() : interrupts.acknowledge();
+            Z80_SET_DATA(pins, vector);
+#else
+            Z80_SET_DATA(pins, interrupts.acknowledge());
+#endif
         } else if (pins & Z80_MREQ) {
 #ifdef MZ2500_SDL
             if ((pins & Z80_WR) || ((pins & Z80_RD) && !(pins & Z80_M1)))
@@ -1400,6 +1588,20 @@ int main(int argc, char** argv)
 #endif
             if (port == 0xc8 || port == 0xc9) audio.advance(tick);
             unsigned value = Z80_GET_DATA(pins);
+#ifdef __EMSCRIPTEN__
+            if (web_serial.handles(port)) {
+                if (write) web_serial.write(port, value, tick);
+                else Z80_SET_DATA(pins, web_serial.read(port, tick));
+                continue;
+            }
+#endif
+#if defined(MZ2500_SDL) && defined(_WIN32)
+            if (serial->handles(port)) {
+                if (write) serial->write(port, value, tick);
+                else Z80_SET_DATA(pins, serial->read(port, tick));
+                continue;
+            }
+#endif
 #ifdef MZ2500_SDL_PICO
             if (pico.handles(port)) {
                 pico_used = true;
@@ -1687,6 +1889,49 @@ int main(int argc, char** argv)
     } stop_notification;
     const std::filesystem::path settings_path = "/mz2500-sdl.ini";
 #else
+    int boot_mode_override = -1;
+#ifdef _WIN32
+    std::string serial_port;
+    bool serial_listen = false;
+    if (argc == 2 && std::string_view(argv[1]) == "--list-serial-ports") {
+        for (const auto& port : WindowsSerial::ports()) std::puts(port.c_str());
+        return 0;
+    }
+#endif
+    int remaining_argc = 1;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view option(argv[i]);
+#ifdef _WIN32
+        if (option == "--serial-listen") {
+            serial_listen = true;
+            continue;
+        }
+        if (option == "--serial-port") {
+            if (i + 1 >= argc || !WindowsSerial::port_name(argv[i + 1]))
+                return sdl_startup_error("--serial-port requires a Windows COM name, such as COM3.");
+            serial_port = argv[++i];
+            continue;
+        }
+#endif
+        if (option != "--boot-mode") {
+            argv[remaining_argc++] = argv[i];
+            continue;
+        }
+        if (++i == argc)
+            return sdl_startup_error("--boot-mode requires mz2500, mz2000, or mz80b.");
+        const std::string_view mode = argv[i];
+        if (mode == "mz2500") boot_mode_override = 0;
+        else if (mode == "mz2000") boot_mode_override = 1;
+        else if (mode == "mz80b") boot_mode_override = 2;
+        else return sdl_startup_error("Invalid --boot-mode. Use mz2500, mz2000, or mz80b.");
+    }
+    argc = remaining_argc;
+    argv[argc] = nullptr;
+#ifdef _WIN32
+    if (serial_listen && !serial_port.empty())
+        return sdl_startup_error("Choose either --serial-listen or --serial-port.");
+    standalone_windows_launch = argc == 1;
+#endif
     auto* base = SDL_GetBasePath();
     if (!base)
         return sdl_startup_error(std::string("Cannot locate the executable directory: ") + SDL_GetError(), 1);
@@ -1732,6 +1977,10 @@ int main(int argc, char** argv)
     for (const auto* key : {"fd1", "fd2", "fd3", "fd4", "cmt"}) preferences.erase(key);
 #endif
     SdlLaunch launch;
+#ifdef _WIN32
+    launch.serial_port = std::move(serial_port);
+    launch.start_serial_listening = serial_listen;
+#endif
     for (unsigned unit = 0; unit < launch.hdd_readonly.size(); ++unit) {
 #ifdef __EMSCRIPTEN__
         launch.hdd_readonly[unit] = !web_hdd_writable(unit);
@@ -1758,6 +2007,11 @@ int main(int argc, char** argv)
 #else
     const auto saved_boot_mode = preferences.get("boot_mode");
     launch.boot_mode = saved_boot_mode == "1" ? 1 : saved_boot_mode == "2" ? 2 : 0;
+    if (boot_mode_override >= 0) {
+        launch.boot_mode = static_cast<unsigned>(boot_mode_override);
+        constexpr std::array names{"MZ-2500", "MZ-2000", "MZ-80B"};
+        std::fprintf(stderr, "Boot mode override: %s\n", names[launch.boot_mode]);
+    }
 #endif
     launch.clock = preferences.get("clock") == "4000000" ? 4000000 : 6000000;
     for (const unsigned speed : {0u, 50u, 100u, 200u, 400u})
@@ -1802,7 +2056,7 @@ int main(int argc, char** argv)
 #endif
 #endif
     if (argc < 4) {
-        std::fputs("usage: mz2500_sdl IPL.ROM boot.D88 KANJI.ROM [--hdd image.HDD SASI.ROM] [--no-mz1r27]\n", stderr);
+        std::fputs("usage: mz2500_sdl IPL.ROM boot.D88 KANJI.ROM [--hdd image.HDD SASI.ROM] [--no-mz1r27] [--boot-mode mz2500|mz2000|mz80b]\n", stderr);
         return 2;
     }
     const auto kanji_path = std::filesystem::u8path(argv[3]);

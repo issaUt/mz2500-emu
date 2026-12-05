@@ -7,6 +7,7 @@ fi
 
 fd1=
 fd2=
+boot_mode=
 no_mz1r27=
 host_root=
 enable_midi=
@@ -24,6 +25,13 @@ while [ "$#" -gt 0 ]; do
             if [ "$1" = --fd1 ]; then fd1=$image; else fd2=$image; fi
             shift
             ;;
+        --boot-mode)
+            case "${2-}" in
+                mz2500|mz2000|mz80b) boot_mode=$2 ;;
+                *) echo '--boot-mode requires mz2500, mz2000, or mz80b.' >&2; exit 2 ;;
+            esac
+            shift
+            ;;
         --no-mz1r27) no_mz1r27=1 ;;
         --midi) enable_midi=1 ;;
         --host-root)
@@ -35,7 +43,7 @@ while [ "$#" -gt 0 ]; do
             shift
             ;;
         -h|--help)
-            echo 'Usage: run.sh [--fd1 IMAGE.D88] [--fd2 IMAGE.D88] [--no-mz1r27] [--host-root DIRECTORY] [--midi]'
+            echo 'Usage: run.sh [--fd1 IMAGE.D88] [--fd2 IMAGE.D88] [--boot-mode mz2500|mz2000|mz80b] [--no-mz1r27] [--host-root DIRECTORY] [--midi]'
             exit 0
             ;;
         *)
@@ -87,4 +95,5 @@ if [ -n "$hdd" ]; then
 fi
 if [ -n "$no_mz1r27" ]; then set -- "$@" --no-mz1r27; fi
 if [ -n "$fd2" ]; then set -- "$@" --fd2 "$fd2"; fi
+if [ -n "$boot_mode" ]; then set -- "$@" --boot-mode "$boot_mode"; fi
 exec ./build/sdl/mz2500_sdl "$@"

@@ -40,10 +40,6 @@
     .required-name { color: #9ce6a8; }
     .required-name small { margin-inline-start: .4em; }
     .boot-help { font-size: .875rem; }
-    .extensions { margin: 0 0 12px; }
-    .extension-row { display: flex; align-items: center; gap: 5px; font-size: .875rem; }
-    .extension-actions { display: flex; gap: 5px; margin-inline-start: auto; }
-    .extension-row button { padding: 4px 6px; white-space: nowrap; }
     .machine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
     .machine-actions.media-actions { margin-top: 6px; }
     #emm-panel { margin-top: 14px; }
@@ -84,7 +80,7 @@
     .input-panel { display: grid; grid-template-columns: minmax(0, 640px) auto; gap: 20px; align-items: center; margin-top: 12px; }
     .gamepad { display: inline-flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #526276; border-radius: 18px; justify-self: start; }
     .gamepad-buttons { display: contents; }
-    #pad-dock-toggle, .mobile-highlight-label { display: none; }
+    #pad-dock-toggle, .input-dock, .mobile-highlight-label { display: none; }
     .gamepad button, .gamepad-buttons button {
       padding: 0; border-radius: 4px; touch-action: none;
       -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
@@ -124,7 +120,7 @@
     @media (max-width: 560px) and (orientation: portrait) {
       html { scrollbar-gutter: auto; }
       body { display: flex; flex-direction: column; }
-      body.pad-docked:has(#panel-controls:not([hidden])) {
+      body:has(.input-dock:not([hidden])):has(#panel-controls:not([hidden])) {
         padding-bottom: calc(var(--dock-height, 0px) + 24px);
       }
       main, .emulator-screen, .input-panel:not([hidden]) { display: contents; }
@@ -179,23 +175,43 @@
       .mobile-pad-toolbar .mobile-highlight-label { display: inline; }
       .mobile-pad-settings .boot-help { margin: 6px 0 0; }
       #keyboard > .keyboard-block:not(.numeric-block) { grid-area: 3 / 1 / 4 / 3; }
-      .pad-docked #keyboard > .gamepad-buttons {
-        --direction-size: clamp(42px, 15vw, 64px);
-        position: fixed; z-index: 5; inset: auto 0 0;
-        border-radius: 0; border-top: 1px solid #526276;
-        background: #202732; gap: 6px;
+      #pad-dock-toggle[hidden] { display: none; }
+      .input-panel:not([hidden]) .input-dock:not([hidden]) {
+        display: grid; gap: 8px; position: fixed; z-index: 5; inset: auto 0 0;
+        background: #202732; border-top: 1px solid #526276;
         padding: 10px max(12px, env(safe-area-inset-right))
           max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
       }
-      .pad-docked #keyboard #pad-dock-toggle {
-        position: fixed; z-index: 6;
-        inset: auto max(12px, env(safe-area-inset-right)) var(--dock-height, 0px) auto;
+      .input-dock-switch { display: flex; flex-wrap: wrap; gap: 4px; }
+      .input-dock-switch button { min-height: 32px; padding: 4px 8px; font-size: .75rem; }
+      .input-dock-switch button[aria-pressed="false"] { background: #354357; color: #e9eff5; }
+      #keyboard .input-dock {
+        --direction-size: clamp(42px, 15vw, 64px);
+        --dock-content-height: calc(3 * var(--direction-size) + 4px);
+        --dock-key-height: calc((var(--dock-content-height) - 20px) / 6);
+      }
+      #keyboard .input-dock .gamepad-buttons {
+        min-height: var(--dock-content-height);
+        padding: 0; border: 0; gap: 6px;
+      }
+      #keyboard .input-dock .keyboard-block {
+        min-width: 0; gap: 4px;
+        grid-template-rows: repeat(6, var(--dock-key-height));
+        font-size: clamp(.65rem, 2.7vw, .85rem);
+      }
+      #keyboard .input-dock .keyboard-row { gap: 2px; }
+      #keyboard .input-dock .dock-small-key-label { font-size: .72em; white-space: nowrap; }
+      #keyboard .input-dock .function-row { margin-bottom: 0; }
+      #keyboard .input-dock .keyboard-block .pad-key { min-height: 0; }
+      #keyboard .input-dock .main-return {
+        width: calc(9% - 2px);
+        height: calc(2 * var(--dock-key-height) + 4px);
       }
     }
   </style>
 </head>
 <body>
-  <h1>MZ-2500 Web <small class="web-version">Web v0.1.1 <span id="core-version" hidden></span></small></h1>
+  <h1>MZ-2500 Web <small class="web-version">Web v0.1.2 <span id="core-version" hidden></span></small></h1>
   <main>
     <div class="emulator-screen">
       <canvas id="canvas" width="640" height="448" tabindex="0" aria-label="MZ-2500の画面"></canvas>
@@ -244,16 +260,6 @@
           <div class="rom-row"><span id="boot-tape-state" class="rom-state"></span><span>CMT（任意）</span><span><button id="boot-tape-clear" type="button" aria-label="CMTを解除" disabled>解除</button> <button id="boot-tape-choose" type="button" aria-label="CMTのWAVまたはMZTを参照">参照</button></span><input id="boot-tape" type="file" accept=".wav,.mzt" hidden></div>
           <div class="rom-row"><span id="boot-hdd-state" class="rom-state"></span><span>HD1（任意）</span><span><button id="boot-hdd-clear" type="button" aria-label="HD1を解除" disabled>解除</button> <button id="boot-hdd-choose" type="button" aria-label="HD1のHDDイメージを参照">参照</button></span><input id="boot-hdd" type="file" accept=".hdd,.img" hidden></div>
         </div>
-        <div class="extensions">
-          <div class="extension-row" role="group" aria-labelledby="extension-label">
-            <span id="extension-label">拡張機能</span>
-            <div class="extension-actions">
-              <button id="pico-folder" type="button">共有フォルダ</button>
-              <button id="pico-midi" type="button">MIDIを許可</button>
-            </div>
-          </div>
-          <div class="boot-help" aria-live="polite"><span id="pico-folder-status"></span> <span id="pico-midi-status"></span></div>
-        </div>
         <p><label><input id="emm-expansion" type="checkbox"> EMM 1 MB Expansion</label></p>
         <button id="start" disabled>起動</button>
         <p id="boot-media-help" class="boot-help">IPL ROMと漢字ROMがあれば起動できます。FD・HD・CMTは起動後にもセットできます。</p>
@@ -292,9 +298,19 @@
         <div class="machine-actions">
           <button id="ipl-reset" type="button">IPLリセット</button>
           <button id="return-setup" type="button">起動設定に戻る</button>
+          <button id="save-exit" type="button">終了して保存</button>
           <button id="save-screenshot" type="button">PNG保存</button>
           <button id="copy-screenshot" type="button">画像をコピー</button>
         </div>
+        <output id="media-save-status" class="boot-help" aria-live="polite">変更はありません。</output>
+        <details id="serial-panel">
+          <summary>RS-232C</summary>
+          <div class="machine-actions">
+            <button id="serial-connect" type="button">COMポートに接続</button>
+            <button id="serial-disconnect" type="button" disabled>切断</button>
+          </div>
+          <output id="serial-status" class="boot-help" aria-live="polite">未接続</output>
+        </details>
         <details id="emm-panel">
           <summary>EMMファイル交換</summary>
           <div class="machine-actions">
@@ -319,10 +335,6 @@
           </div>
           <output id="state-status" class="boot-help" aria-live="polite"></output>
         </fieldset>
-        <dl class="boot-help">
-          <div><dt>共有フォルダ</dt><dd id="running-folder-status">未設定</dd></div>
-          <div><dt>MIDI</dt><dd id="running-midi-status">0ポート</dd></div>
-        </dl>
       </fieldset>
       <p id="status" role="status">実行環境を読み込み中です。</p>
     </form>
@@ -374,9 +386,10 @@
       </div>
     </div>
   </div>
-  <script defer src="pico.js?v=web-emm-folder"></script>
-  <script defer src="emm-fs.js?v=web-emm-exchange"></script>
-  <script defer src="launcher.js?v=web-host-folder-label"></script>
-  <script defer src="mz2500_sdl.js?v=web-pcg-palette"></script>
+  <script defer src="emm-fs.js?v=web-local-extensions"></script>
+  <script defer src="media-storage.js?v=web-media-save-1"></script>
+  <script defer src="serial.js?v=web-serial-1"></script>
+  <script defer src="launcher.js?v=web-media-save-1"></script>
+  <script defer src="mz2500_sdl.js?v=web-media-save-1"></script>
 </body>
 </html>

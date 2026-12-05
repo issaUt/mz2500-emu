@@ -78,12 +78,38 @@
         throw new Error("このファイル種別は書き出せません。");
     }
 
-    function insert(bytes, name, data, encode, load = 0, exec = 0) {
+    const sjis = new TextDecoder("shift_jis", { fatal: true });
+    let sjisMap;
+    function encodeSjis(text) {
+        if (!sjisMap) {
+            sjisMap = new Map();
+            const add = bytes => {
+                try {
+                    const key = sjis.decode(Uint8Array.from(bytes));
+                    if (!sjisMap.has(key)) sjisMap.set(key, bytes);
+                } catch { /* Undefined CP932 code. */ }
+            };
+            for (let i = 0; i < 256; i++) add([i]);
+            for (let lead = 0x81; lead <= 0xfc; lead++) {
+                if (lead > 0x9f && lead < 0xe0) continue;
+                for (let trail = 0x40; trail <= 0xfc; trail++) if (trail !== 0x7f) add([lead, trail]);
+            }
+        }
+        const bytes = [];
+        for (const char of text) {
+            const encoded = sjisMap.get(char);
+            if (!encoded) throw new Error("EMMのファイル名に使用できない文字があります。");
+            bytes.push(...encoded);
+        }
+        return bytes;
+    }
+
+    function insert(bytes, name, data, load = 0, exec = 0) {
         const match = /^(.+)\.(OBJ|BTX|BSD|BRD)$/i.exec(name);
         if (!match) throw new Error("拡張子は .OBJ、.BTX、.BSD、.BRD のいずれかを指定してください。");
         const mode = suffixes.indexOf(match[2].toUpperCase());
         const base = match[1];
-        const encoded = encode(base);
+        const encoded = encodeSjis(base);
         if (!encoded.length || encoded.length > 16 || /[\\/:*?"<>|\x00-\x1f]/.test(base))
             throw new Error("EMMのファイル名は、使用可能な文字で16バイトまでです。");
         if (data.length > capacity || (mode !== 4 && data.length > 65535))

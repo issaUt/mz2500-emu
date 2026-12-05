@@ -20,6 +20,7 @@
 #include <SDL_system.h>
 #include <SDL_syswm.h>
 #include <windows.h>
+#include "com0com_listener.h"
 #include <commdlg.h>
 #include <imm.h>
 #include <ime.h>
@@ -27,7 +28,7 @@
 
 enum class SdlMenu { None, File, FD1, FD2, FD3, FD4, HD1, HD2, Cmt, Ext, Option };
 enum class SdlSetting { HardDisk, EjectHardDisk, ToggleHddProtection, ToggleFddProtection, ToggleHost, ToggleMidi, IplReset, Reset,
-    InsertTape, PlayTape, StopTape, RewindTape, FastForwardTape, EjectTape, NextTapeMarker, PreviousTapeMarker, BootMode, ToggleEmmExpansion, SaveState, LoadState, Debugger, New2D, New2DD };
+    InsertTape, PlayTape, StopTape, RewindTape, FastForwardTape, EjectTape, NextTapeMarker, PreviousTapeMarker, BootMode, ToggleEmmExpansion, SaveState, LoadState, Debugger, New2D, New2DD, ConnectSerial, DisconnectSerial, ListenSerial };
 
 enum class SdlTapeAudio { Right, Stereo, Muted };
 
@@ -258,6 +259,10 @@ public:
         cmt_duration_ms = duration_ms;
     }
     unsigned boot_mode = 0;
+#ifdef _WIN32
+    std::string serial_port;
+    bool serial_listening = false;
+#endif
     void set_applied_boot_mode(unsigned mode)
     {
         applied_boot_mode = mode;
@@ -593,6 +598,18 @@ private:
         unsigned confirm_slot = 0;
         std::size_t device_page = 0;
         int highlighted = -1;
+#ifdef _WIN32
+        constexpr int serial_option = 6;
+        constexpr std::size_t serial_ports_per_page = 10;
+        constexpr int serial_listen = 2;
+        constexpr int serial_first_port = 3;
+        constexpr int serial_next = serial_first_port + serial_ports_per_page;
+        bool serial_listen_available = false;
+        bool choosing_serial = false;
+        bool choosing_serial_port = false;
+        std::size_t serial_page = 0;
+        std::vector<std::string> serial_ports;
+#endif
         while (true) {
             const int display_offset = compatibility_display == 2 ? 1 : 0;
             const bool fd = menu >= SdlMenu::FD1 && menu <= SdlMenu::FD4;
@@ -600,8 +617,18 @@ private:
             const unsigned drive = fd ? unsigned(menu) - unsigned(SdlMenu::FD1) :
                 hd ? unsigned(menu) - unsigned(SdlMenu::HD1) : 0;
             std::array<std::string_view, 18> choices{};
+#ifdef _WIN32
+            const std::string serial_label = "RS-232C: " +
+                (serial_port.empty() ? std::string("Disconnected") :
+                    serial_listening ? "Listening " + serial_port : serial_port);
+#endif
             constexpr std::string_view separator = "-";
-            const auto selectable = [&](int i) { return !choices[i].empty() && choices[i] != separator; };
+            const auto selectable = [&](int i) {
+#ifdef _WIN32
+                if (choosing_serial && i == serial_listen && !serial_listen_available) return false;
+#endif
+                return !choices[i].empty() && choices[i] != separator;
+            };
             std::array<bool, choices.size()> checked{};
             std::array<std::string, 7> device_labels{};
             std::vector<SDL_JoystickID> devices;
@@ -634,6 +661,9 @@ private:
                 "JOY1 device...", "JOY2 device..."};
             if (menu == SdlMenu::Option) {
                 checked[2] = joysticks.enabled;
+#ifdef _WIN32
+                choices[serial_option] = serial_label;
+#endif
                 if (compatibility_display) {
                     choices[5] = "Display Mode...";
                 }
@@ -652,6 +682,28 @@ private:
                 choices[16] = "Save State...";
                 choices[17] = "Load State...";
             }
+#endif
+#ifdef _WIN32
+            if (choosing_serial) {
+                choices = {};
+                checked = {};
+                if (choosing_serial_port) {
+                    choices[1] = "Refresh COM ports";
+                    const auto first = serial_page * serial_ports_per_page;
+                    const auto end = std::min(first + serial_ports_per_page, serial_ports.size());
+                    for (std::size_t i = first; i < end; ++i) {
+                        if (serial_listening && serial_port == serial_ports[i]) continue;
+                        choices[serial_first_port + i - first] = serial_ports[i];
+                        checked[serial_first_port + i - first] = serial_port == serial_ports[i];
+                    }
+                    if (serial_ports.size() > serial_ports_per_page) choices[serial_next] = "Next page...";
+                } else {
+                    if (!serial_port.empty()) choices[0] = "Disconnect";
+                    choices[1] = "Connect to existing port...";
+                    choices[serial_listen] = serial_listen_available ? "Start COM listener" : "Listen (needs com0com)";
+                    checked[serial_listen] = serial_listening;
+                }
+            } else
 #endif
             if (choosing_state) {
                 choices = {};
@@ -721,6 +773,9 @@ private:
             const int count = int(choices.rend() - std::find_if(choices.rbegin(), choices.rend(),
                 [](std::string_view choice) { return !choice.empty(); }));
             std::string_view media_label;
+#ifdef _WIN32
+            if (choosing_serial) media_label = serial_label;
+#endif
             if (fd) media_label = floppy_names[drive].empty() ? "Empty" : std::string_view(floppy_names[drive]);
             const int panel_width = int(std::clamp(media_label.size() * 8 + 28, std::size_t(232), std::size_t(text_width)));
             const int left = std::min(tab_edges[unsigned(menu) - 1], int(text_width) - panel_width);
@@ -799,6 +854,12 @@ private:
                     z80_hz / 1000000.0, speed_label(), realtime_locked ? "   MIDI requires 1x" : "");
             } else if (joystick_player >= 0) {
                 std::snprintf(menu_status.data(), menu_status.size(), "Select a device for JOY%d   Esc: Back", joystick_player + 1);
+#ifdef _WIN32
+            } else if (choosing_serial && status.empty()) {
+                std::snprintf(menu_status.data(), menu_status.size(), "%s",
+                    !choosing_serial_port ? "Esc: Back" : serial_ports.empty() ?
+                        "No COM ports detected. Esc: Back" : "Choose a COM port to connect. Esc: Back");
+#endif
             } else if (menu == SdlMenu::Option && status.empty()) {
                 std::snprintf(menu_status.data(), menu_status.size(), "JOY1 %s %.23s   JOY2 %s %.23s",
                     joysticks.assignment(0), joysticks.name(0), joysticks.assignment(1), joysticks.name(1));
@@ -937,6 +998,19 @@ private:
             int choice = -1;
             if (event.type == SDL_KEYDOWN && !event.key.repeat) {
                 const auto key = event.key.keysym.scancode;
+#ifdef _WIN32
+                if (key == SDL_SCANCODE_ESCAPE && choosing_serial) {
+                    if (choosing_serial_port) {
+                        choosing_serial_port = false;
+                        highlighted = 1;
+                    } else {
+                        choosing_serial = false;
+                        highlighted = serial_option;
+                    }
+                    status = {};
+                    continue;
+                }
+#endif
                 if (key == SDL_SCANCODE_ESCAPE && choosing_display) {
                     choosing_display = false;
                     highlighted = 5;
@@ -987,6 +1061,9 @@ private:
                     choosing_boot_mode = false;
                     choosing_sound = false;
                     choosing_display = false;
+#ifdef _WIN32
+                    choosing_serial = false;
+#endif
                     choosing_state = false;
                     joystick_player = -1;
                     highlighted = -1;
@@ -998,6 +1075,40 @@ private:
                 choice = (y - first_row) / spacing;
             }
             if (choice < 0 || choice >= count || !selectable(choice)) continue;
+#ifdef _WIN32
+            if (choosing_serial) {
+                if (choice == 0) {
+                    status = apply_setting(SdlSetting::DisconnectSerial, 0, nullptr);
+                    highlighted = -1;
+                } else if (choice == 1) {
+                    choosing_serial_port = true;
+                    serial_ports = WindowsSerial::ports();
+                    serial_page = 0;
+                    status = {};
+                } else if (choice == serial_listen) {
+                    status = apply_setting(SdlSetting::ListenSerial, 0, nullptr);
+                } else if (choice == serial_next) {
+                    serial_page = (serial_page + 1) %
+                        ((serial_ports.size() + serial_ports_per_page - 1) / serial_ports_per_page);
+                } else {
+                    const auto& port = serial_ports[serial_page * serial_ports_per_page + choice - serial_first_port];
+                    status = apply_setting(SdlSetting::ConnectSerial, 0, port.c_str());
+                    if (!serial_listening && serial_port == port) {
+                        choosing_serial_port = false;
+                        highlighted = 1;
+                    }
+                }
+                continue;
+            }
+            if (menu == SdlMenu::Option && choice == serial_option) {
+                choosing_serial = true;
+                choosing_serial_port = false;
+                serial_listen_available = !com0com_listener::setup_path().empty();
+                highlighted = -1;
+                status = {};
+                continue;
+            }
+#endif
             if (choosing_state) {
                 status = apply_setting(saving_state ? SdlSetting::SaveState : SdlSetting::LoadState,
                     unsigned(choice), nullptr);

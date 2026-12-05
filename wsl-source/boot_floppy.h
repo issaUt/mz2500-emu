@@ -122,7 +122,9 @@ public:
                 start_read();
                 // A new read command takes time to reach the first data field.
                 // Reads of the data register before DRQ must leave the transfer intact.
-                data_ready_tick = tick + BootAudio::cpu_hz / 5000;
+                // Allow the first ID search and data gap before Read Multiple starts.
+                const unsigned first_data_delay_us = multi_read ? 400 : 200;
+                data_ready_tick = tick + first_data_delay_us * clocks_per_us;
                 mark_activity(tick);
             } else if (type==0x0a || type==0x0b) {
                 multi_read=type==0x0b;read_id=false;seek_ready_tick=0;
