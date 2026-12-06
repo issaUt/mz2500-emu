@@ -284,7 +284,13 @@
         dockModes.set(mode, button);
         dockSwitch.append(button);
     }
-    inputDock.append(dockSwitch);
+    const dockCursorRow = document.createElement("div");
+    dockCursorRow.className = "dock-cursor-row";
+    dockCursorRow.setAttribute("role", "group");
+    dockCursorRow.setAttribute("aria-label", "カーソルキー");
+    dockCursorRow.hidden = true;
+    const dockCursorKeys = [];
+    inputDock.append(dockSwitch, dockCursorRow);
     dockKeyboard.append(inputDock);
     let dockMode = "off";
     function setInputDock(mode) {
@@ -298,7 +304,13 @@
         dockMode = mode;
         inputDock.hidden = mode === "off";
         if (mode === "pad") inputDock.append(padButtons);
-        if (mode === "keyboard") inputDock.append(mainKeyboard);
+        if (mode === "keyboard") {
+            inputDock.append(mainKeyboard, dockCursorRow);
+            for (const { key } of dockCursorKeys) dockCursorRow.append(key);
+        } else {
+            for (const { key, placeholder } of dockCursorKeys) placeholder.after(key);
+        }
+        dockCursorRow.hidden = mode !== "keyboard";
         for (const name of ["pad", "keyboard"])
             dockModes.get(name).setAttribute("aria-pressed", String(name === mode));
         padDockToggle.hidden = mode !== "off";
@@ -507,6 +519,12 @@
         block.append(row);
       }
       keyboard.append(block);
+    }
+    for (const code of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+        const key = keyboardKeys.get(code);
+        const placeholder = document.createComment(code);
+        key.before(placeholder);
+        dockCursorKeys.push({ key, placeholder });
     }
     function saveHighlightSetting(control, refresh) {
         try { control.checked = localStorage.getItem(control.id) !== "off"; } catch {}

@@ -80,6 +80,7 @@
     .input-panel { display: grid; grid-template-columns: minmax(0, 640px) auto; gap: 20px; align-items: center; margin-top: 12px; }
     .gamepad { display: inline-flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid #526276; border-radius: 18px; justify-self: start; }
     .gamepad-buttons { display: contents; }
+    .dock-cursor-row { display: none; }
     #pad-dock-toggle, .input-dock, .mobile-highlight-label { display: none; }
     .gamepad button, .gamepad-buttons button {
       padding: 0; border-radius: 4px; touch-action: none;
@@ -203,6 +204,14 @@
       #keyboard .input-dock .dock-small-key-label { font-size: .72em; white-space: nowrap; }
       #keyboard .input-dock .function-row { margin-bottom: 0; }
       #keyboard .input-dock .keyboard-block .pad-key { min-height: 0; }
+      #keyboard .input-dock .dock-cursor-row {
+        display: flex; justify-content: flex-end; gap: 4px;
+      }
+      #keyboard .input-dock .dock-cursor-row .pad-key {
+        flex: 0 0 clamp(32px, 9vw, 42px); min-height: 32px;
+        font-size: 1.1rem; user-select: none; -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
       #keyboard .input-dock .main-return {
         width: calc(9% - 2px);
         height: calc(2 * var(--dock-key-height) + 4px);
@@ -389,7 +398,7 @@
   <script defer src="emm-fs.js?v=web-local-extensions"></script>
   <script defer src="media-storage.js?v=web-media-save-1"></script>
   <script defer src="serial.js?v=web-serial-1"></script>
-  <script defer src="launcher.js?v=web-media-save-1"></script>
+  <script defer src="launcher.js?v=web-dock-cursors-1"></script>
   <script defer src="mz2500_sdl.js?v=web-media-save-1"></script>
 </body>
 </html>
