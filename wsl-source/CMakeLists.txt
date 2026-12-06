@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(MZ2500Experiment VERSION 0.1.1 LANGUAGES CXX)
+project(MZ2500Experiment VERSION 0.1.2 LANGUAGES CXX)
 
 if(EMSCRIPTEN)
     add_link_options("-sSTACK_SIZE=8388608")
@@ -89,3 +89,11 @@ add_executable(fdd_write_smoke fdd_write_smoke.cpp)
 target_compile_features(fdd_write_smoke PRIVATE cxx_std_17)
 target_link_libraries(fdd_write_smoke PRIVATE ymfm)
 add_test(NAME fdd_write_smoke COMMAND fdd_write_smoke ${CMAKE_CURRENT_BINARY_DIR}/fdd-write-test)
+
+add_executable(mouse_protocol_smoke mouse_protocol_smoke.cpp)
+target_compile_features(mouse_protocol_smoke PRIVATE cxx_std_17)
+add_test(NAME mouse_protocol_smoke COMMAND mouse_protocol_smoke)
+
+add_executable(video_timing_smoke video_timing_smoke.cpp)
+target_compile_features(video_timing_smoke PRIVATE cxx_std_17)
+add_test(NAME video_timing_smoke COMMAND video_timing_smoke)

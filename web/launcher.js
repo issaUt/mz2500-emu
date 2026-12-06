@@ -1,5 +1,51 @@
 (() => {
     const screen = document.querySelector("#canvas");
+    const mouseCaptureButton = document.querySelector("#mouse-capture");
+    const mouseCaptureStatus = document.querySelector("#mouse-capture-status");
+    let mouseDelta = [0, 0], mouseButtonBits = 0, mouseToggleKey = false;
+    const mouseCaptured = () => document.pointerLockElement === screen;
+    const clearMouseInput = () => { mouseDelta = [0, 0]; mouseButtonBits = 0; };
+    function updateMouseCapture() {
+        clearMouseInput();
+        const captured = mouseCaptured();
+        mouseCaptureButton.textContent = captured ? "マウス解除" : "マウス操作";
+        mouseCaptureButton.setAttribute("aria-pressed", String(captured));
+        mouseCaptureStatus.textContent = captured ? "マウス取得中・Escで解除" : "";
+    }
+    function setMouseCapture(enabled) {
+        if(enabled&&mouseCaptureButton.disabled)return;
+        if (!enabled) { if (mouseCaptured()) document.exitPointerLock(); clearMouseInput(); return; }
+        if (mouseCaptured()) return;
+        if (!screen.requestPointerLock) { mouseCaptureStatus.textContent = "このブラウザではマウス取得を利用できません。"; return; }
+        try {
+            screen.focus?.({preventScroll:true});
+            const result = screen.requestPointerLock();
+            result?.catch(() => { mouseCaptureStatus.textContent = "マウス操作ボタンから再度取得してください。"; });
+        } catch { mouseCaptureStatus.textContent = "マウス操作ボタンから再度取得してください。"; }
+    }
+    mouseCaptureButton.addEventListener("click", () => setMouseCapture(!mouseCaptured()));
+    const touchOnlyMouse = matchMedia("(hover: none) and (pointer: coarse)");
+    const updateMouseAvailability = () => { mouseCaptureButton.hidden = touchOnlyMouse.matches; if (touchOnlyMouse.matches) setMouseCapture(false); };
+    touchOnlyMouse.addEventListener("change", updateMouseAvailability);
+    updateMouseAvailability();
+    document.addEventListener("pointerlockchange", updateMouseCapture);
+    document.addEventListener("pointerlockerror", () => { mouseCaptureStatus.textContent = "マウス取得が許可されませんでした。"; });
+    document.addEventListener("mousemove", event => { if(mouseCaptured()) { mouseDelta[0]=Math.max(-32768,Math.min(32767,mouseDelta[0]+event.movementX));mouseDelta[1]=Math.max(-32768,Math.min(32767,mouseDelta[1]+event.movementY)); } });
+    for (const type of ["mousedown", "mouseup"]) document.addEventListener(type, event => {
+        if(!mouseCaptured())return;
+        const bit=event.button===0?1:event.button===2?2:0;
+        if(type==="mousedown")mouseButtonBits|=bit;else mouseButtonBits&=~bit;
+        event.preventDefault();event.stopImmediatePropagation();
+    },true);
+    screen.addEventListener("contextmenu", event => {if(mouseCaptured())event.preventDefault();});
+    document.addEventListener("keydown", event => {
+        if(event.code==="Enter"&&event.ctrlKey&&(mouseCaptured()||document.activeElement===screen)){
+            event.preventDefault();event.stopImmediatePropagation();if(!event.repeat){mouseToggleKey=true;setMouseCapture(!mouseCaptured());}
+        }
+    },true);
+    document.addEventListener("keyup", event => {if(event.code==="Enter"&&mouseToggleKey){mouseToggleKey=false;event.preventDefault();event.stopImmediatePropagation();}},true);
+    window.addEventListener("blur",()=>setMouseCapture(false));
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)setMouseCapture(false);});
     const tabs = [...document.querySelectorAll(".work-tabs [role=tab]")];
     const debugRun = document.querySelector("#debug-run");
     const debugStep = document.querySelector("#debug-step");
@@ -50,6 +96,7 @@
     pcgMode.addEventListener("change", () => { debugScreens[0].next = 0; });
     let selectedTab = 0, debugCommand = 0, paused = false;
     function selectTab(index) {
+        setMouseCapture(false);
         selectedTab = index;
         const current = tabs[index];
         const target = Number(current.dataset.memoryView) || 0;
@@ -86,6 +133,8 @@
         });
     }
     function setExecutionState(state, pc) {
+        mouseCaptureButton.disabled=state!=="running";
+        if(state!=="running")setMouseCapture(false);
         paused = state === "paused";
         debugRun.disabled = state === "idle";
         debugStep.disabled = !paused;
@@ -222,6 +271,7 @@
     const mountedMedia = document.querySelectorAll("[data-mounted-slot]");
     const iplReset = document.querySelector("#ipl-reset");
     const returnSetup = document.querySelector("#return-setup");
+    returnSetup.addEventListener("click",()=>setMouseCapture(false),true);
     let automaticAudioRetry = false;
     let gestureAudioRetry = false;
     let audioSuspendPending = false;
@@ -1101,6 +1151,10 @@
             setTimeout(() => completeState(result, warnings), 0);
         },
         canvas: screen,
+        mouseCaptured,
+        setMouseCapture,
+        takeMouseAxis(axis) {const delta=mouseDelta[axis];mouseDelta[axis]=0;return delta;},
+        mouseButtons() {return mouseCaptured()?mouseButtonBits:0;},
         noInitialRun: true,
         onRuntimeInitialized() {
             if (typeof Module._mz2500_core_version === "function") {

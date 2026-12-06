@@ -20,8 +20,9 @@ public:
 
         line_start = clock;
         next_line = (line + 1) * frame_clocks / scanlines;
-        if (line == text.top) text_vblank = false;
-        else if (line == text.bottom) text_vblank = true;
+        // Hardware measurement: an equal start/end keeps F4h bit 0 low.
+        if (line == text.bottom) text_vblank = true;
+        else if (line == text.top) text_vblank = false;
         if (line == graphics.bottom) graphics_vblank = true;
         else if (line == graphics.top) graphics_vblank = false;
         text_active = range(text.left, text.right, 0, 6);

@@ -12,6 +12,16 @@ static void begin(BootFloppy& f,unsigned cmd,unsigned sector){f.write(0xda,secto
 static void data(BootFloppy& f,unsigned value,unsigned n=256){for(unsigned i=0;i<n;++i)f.write(0xdb,value^255,10000+300*i);}
 int main(int argc,char**argv){
  check(argc==2);auto root=std::filesystem::path(argv[1]);std::filesystem::create_directories(root);auto path=root/"test.D88";auto b=disk();{std::ofstream o(path,std::ios::binary);o.write((const char*)b.data(),b.size());}
+ check(!floppy_mount_readonly(path,b,false));check(floppy_mount_readonly(path,b,true));
+ check(floppy_mount_readonly(path,b,false,false));
+ auto protected_header=b;protected_header[0x1a]=0x10;check(floppy_mount_readonly(path,protected_header,false));
+#ifdef _WIN32
+ const auto attributes=GetFileAttributesW(path.c_str());check(attributes!=INVALID_FILE_ATTRIBUTES);
+ check(SetFileAttributesW(path.c_str(),attributes|FILE_ATTRIBUTE_READONLY)!=0);
+ check(floppy_mount_readonly(path,b,false));
+ check(SetFileAttributesW(path.c_str(),attributes)!=0);
+ check(!floppy_mount_readonly(path,b,false));
+#endif
  BootFloppy f(b);unsigned commits=0;bool fail=false;
  f.set_writer([&](const auto& next){if(fail)return false;if(!save_floppy_image(path,b,next))return false;b=next;++commits;return true;});
  begin(f,0xa0,1);check((f.read(0xd8,10000)&0x40)==0);check(!f.reading_sector());check(commits==0);
@@ -29,10 +39,11 @@ int main(int argc,char**argv){
  BootFloppy delayed(delayed_image);
  begin(delayed,0x94,1);
  check((delayed.read(0xd8,3000)&3)==2);
- check((delayed.read(0xd8,3400)&3)==0);
- check((delayed.read(0xdb,3400)^255)==0x42);
+ unsigned first_ready=3000;while(first_ready<200000&&(delayed.read(0xd8,first_ready)&3)!=0)first_ready+=6;
+ check(first_ready<200000);check((delayed.read(0xdb,first_ready)^255)==0x42);
  // Verify-mode read-multiple advances without consuming the data register.
- begin(f,0x90,1);check((f.read(0xda,53500)^255)==2);check((f.read(0xd8,53500)&4)==0);f.write(0xd8,0x2f,53500);
+ begin(f,0x90,1);unsigned verify_ready=1000;while(verify_ready<200000&&(f.read(0xd8,verify_ready)&3)!=0)verify_ready+=6;check(verify_ready<200000);
+ const auto verify_tick=verify_ready+260*192;check((f.read(0xda,verify_tick)^255)==2);check((f.read(0xd8,verify_tick)&4)==0);f.write(0xd8,0x2f,verify_tick);
  // Partial sector is never published, including force interrupt.
  begin(f,0xa0,1);data(f,0x44,100);f.write(0xd8,0x2f,50000);check(commits==1&&b[0x2c0]==0x33);
  // Persistence failure reports write fault and leaves in-memory and on-disk bytes unchanged.

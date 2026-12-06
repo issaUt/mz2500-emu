@@ -123,7 +123,7 @@ public:
                 // A new read command takes time to reach the first data field.
                 // Reads of the data register before DRQ must leave the transfer intact.
                 // Allow the first ID search and data gap before Read Multiple starts.
-                const unsigned first_data_delay_us = multi_read ? 400 : 200;
+                const unsigned first_data_delay_us = multi_read ? 6400 : 200;
                 data_ready_tick = tick + first_data_delay_us * clocks_per_us;
                 mark_activity(tick);
             } else if (type==0x0a || type==0x0b) {
@@ -195,6 +195,7 @@ public:
                 if (remaining == 0 && multi_read && status == 0xff) {
                     sector = (sector + 1) & 0xff;
                     start_read();
+                    if (remaining) data_ready_tick += (sector_size == 256 ? 112 : 176) * byte_ticks;
                     if (status == 0xef) {
                         // A missing next sector remains BUSY during the ID search.
                         seek_ready_tick = tick + BootAudio::cpu_hz * 5 / (high_density() ? 6 : 5);

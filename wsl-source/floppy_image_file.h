@@ -18,6 +18,10 @@ inline bool floppy_writable(const std::filesystem::path& path,const std::vector<
  std::fstream probe(path,std::ios::in|std::ios::out|std::ios::binary);
  return bool(probe);
 }
+// Forced media protection is effective for this insertion only, not a saved drive preference.
+inline bool floppy_mount_readonly(const std::filesystem::path& path,const std::vector<std::uint8_t>& image,bool requested,bool host_writable=true) {
+ return requested || !host_writable || !floppy_writable(path,image);
+}
 inline bool save_floppy_image(const std::filesystem::path& path,const std::vector<std::uint8_t>& previous,const std::vector<std::uint8_t>& next) {
  if(next.size()<0x2b0 || !floppy_writable(path,previous)) return false;
  const auto unchanged=[&](){std::ifstream in(path,std::ios::binary);std::vector<std::uint8_t> actual{std::istreambuf_iterator<char>(in),{}};return !in.bad() && actual==previous;};

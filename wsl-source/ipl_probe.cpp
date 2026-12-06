@@ -13,6 +13,10 @@
 #include <vector>
 
 #include "boot_audio.h"
+#ifdef MZ2500_SDL
+#include "serial_sio.h"
+struct LocalSerialTransport {bool connected()const{return false;}unsigned generation()const{return 0;}int receive(){return -1;}void send(unsigned){}bool writable()const{return true;}unsigned signals()const{return 0;}void clear_receive(){}bool configure(unsigned,unsigned,unsigned,unsigned,bool,bool,bool){return false;}};
+#endif
 #include "boot_interrupts.h"
 #include "boot_pit.h"
 #include "boot_sasi.h"
@@ -461,15 +465,13 @@ int main(int argc, char** argv)
 #endif
         });
         drives[unit].media_changed();
-        // Check the image's own protection and filesystem access before enabling writes.
+        bool host_writable=true;
 #ifdef __EMSCRIPTEN__
-        if (!web_media_writable(unit + 1))
-            launch.fdd_readonly[unit] = terminal.fdd_write_protected[unit] = true;
+        host_writable=web_media_writable(unit+1)!=0;
 #endif
-        if(!launch.fdd_readonly[unit]) {
-            if(floppy_writable(launch.floppy[unit],images[unit]) && drives[unit].set_write_protected(false)) {}
-            else terminal.fdd_write_protected[unit]=true;
-        }
+        const bool protect=floppy_mount_readonly(launch.floppy[unit],images[unit],launch.fdd_readonly[unit],host_writable);
+        drives[unit].set_write_protected(protect);
+        terminal.fdd_write_protected[unit]=protect;
     }
     unsigned fd_drive = 0;
     const auto mount_floppy = [&](unsigned drive, const char* path) {
@@ -485,8 +487,11 @@ int main(int argc, char** argv)
             if (size < 0x2b0 || size > replacement.size()) return false;
         }
         const auto new_path=std::filesystem::u8path(menu_path(path));
-        const bool intrinsic=path && replacement[0x1a]!=0;
-        if(path && !launch.fdd_readonly[drive] && !intrinsic && !floppy_writable(new_path,replacement)) return false;
+        bool host_writable=true;
+#ifdef __EMSCRIPTEN__
+        host_writable=web_media_writable(drive+1)!=0;
+#endif
+        const bool protect=floppy_mount_readonly(new_path,replacement,launch.fdd_readonly[drive],host_writable);
 #ifdef __EMSCRIPTEN__
         if (!web_media_flush(drive + 1)) return false;
 #endif
@@ -494,11 +499,8 @@ int main(int argc, char** argv)
         terminal.floppy_names[drive] = new_path.filename().u8string();
         images[drive].swap(replacement);
         drives[drive].media_changed();
-#ifdef __EMSCRIPTEN__
-        if (!web_media_writable(drive + 1)) launch.fdd_readonly[drive] = true;
-#endif
-        drives[drive].set_write_protected(launch.fdd_readonly[drive] || intrinsic);
-        terminal.fdd_write_protected[drive]=launch.fdd_readonly[drive] || intrinsic;
+        drives[drive].set_write_protected(protect);
+        terminal.fdd_write_protected[drive]=protect;
 #ifdef __EMSCRIPTEN__
         if (!path) web_media_ejected(drive + 1);
 #endif
@@ -920,7 +922,7 @@ int main(int argc, char** argv)
     debugger.pico_status = [&] { return pico.debugger_status(launch.host_enabled, launch.midi_enabled); };
 #endif
 #ifndef __EMSCRIPTEN__
-    open_debugger = [&] { return debugger.open(); };
+    open_debugger = [&] { terminal.set_mouse_capture(false);return debugger.open(); };
 #endif
     const unsigned active_boot_mode = launch.boot_mode;
     bool active_emm_expansion = launch.emm_expansion;
@@ -1144,9 +1146,24 @@ int main(int argc, char** argv)
 #endif
     };
 #endif
+#ifdef MZ2500_SDL
+#if defined(_WIN32)
+    const auto active_sio=[&]() -> WindowsSerial& {return *serial;};
+#elif defined(__EMSCRIPTEN__)
+    const auto active_sio=[&]() -> WebSerial& {return web_serial;};
+#else
+    SerialSio<LocalSerialTransport> local_serial;
+    const auto active_sio=[&]() -> SerialSio<LocalSerialTransport>& {return local_serial;};
+#endif
+#endif
     for (;; ++tick) {
 #ifndef MZ2500_SDL
         if (tick == (continue_boot ? 120000000 : 60000000)) break;
+#endif
+#ifdef MZ2500_SDL
+        active_sio().mouse.selected=audio.mouse_selected();
+        active_sio().advance(tick);
+        if(tick%6000==0){const auto input=terminal.take_mouse_input();if(terminal.mouse_captured())active_sio().mouse.move(input[0],input[1],unsigned(input[2]));else active_sio().mouse.release();}
 #endif
         const auto frame_clock = tick % frame_clocks;
 #if defined(MZ2500_SDL) && defined(_WIN32)
@@ -1404,6 +1421,9 @@ int main(int argc, char** argv)
             cpu_phase -= BootAudio::cpu_hz;
 #endif
             bool irq_pending = interrupts.pending();
+#if defined(MZ2500_SDL) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+            irq_pending=local_serial.interrupt_pending()||(irq_pending&&!local_serial.interrupt_in_service());
+#endif
 #if defined(MZ2500_SDL) && defined(_WIN32)
             irq_pending = serial->interrupt_pending() ||
                 (irq_pending && !serial->interrupt_in_service());
@@ -1415,6 +1435,9 @@ int main(int argc, char** argv)
             if (irq_pending) pins |= Z80_INT;
             else pins &= ~Z80_INT;
             pins = z80_tick(&cpu, pins);
+#if defined(MZ2500_SDL) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+            if(pins&Z80_RETI)local_serial.reti();
+#endif
 #if defined(MZ2500_SDL) && defined(_WIN32)
             if (pins & Z80_RETI) serial->reti();
 #endif
@@ -1495,7 +1518,11 @@ int main(int argc, char** argv)
                 serial->acknowledge() : interrupts.acknowledge();
             Z80_SET_DATA(pins, vector);
 #else
+#if defined(MZ2500_SDL) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+            Z80_SET_DATA(pins,local_serial.interrupt_pending()?local_serial.acknowledge():interrupts.acknowledge());
+#else
             Z80_SET_DATA(pins, interrupts.acknowledge());
+#endif
 #endif
         } else if (pins & Z80_MREQ) {
 #ifdef MZ2500_SDL
@@ -1585,6 +1612,9 @@ int main(int argc, char** argv)
             const bool write = pins & Z80_WR;
 #ifdef MZ2500_SDL
             debugger.observe_io(write, address);
+#endif
+#if defined(MZ2500_SDL) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+            if(local_serial.handles(port)){if(write)local_serial.write(port,Z80_GET_DATA(pins),tick);else Z80_SET_DATA(pins,local_serial.read(port,tick));continue;}
 #endif
             if (port == 0xc8 || port == 0xc9) audio.advance(tick);
             unsigned value = Z80_GET_DATA(pins);
@@ -1853,7 +1883,8 @@ int main(int argc, char** argv)
             } else if (port == 0xb4) {
                 bank = value & 7;
             } else if (port == 0xb5) {
-                map[bank] = value;
+                // The MMU block selector connects only the low six data bits.
+                map[bank] = value & 0x3f;
                 bank = (bank + 1) & 7;
                 if (accesses[write][port] <= 12) print_map(map);
             }

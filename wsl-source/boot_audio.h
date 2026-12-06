@@ -43,6 +43,7 @@ public:
     void write(unsigned port, std::uint8_t data) { chip.write(port, data); }
     bool irq_pending() const { return irq; }
     bool expanded_palette_selected() const { return expanded_palette; }
+    bool mouse_selected() const {return (port_a & 8)!=0;}
     bool floppy_reversed() const { return (port_a & 2) != 0; }
     void set_boot_mode(unsigned mode) { boot_mode = mode; }
     void set_beeper(bool high, std::uint64_t tick)

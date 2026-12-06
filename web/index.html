@@ -220,7 +220,7 @@
   </style>
 </head>
 <body>
-  <h1>MZ-2500 Web <small class="web-version">Web v0.1.2 <span id="core-version" hidden></span></small></h1>
+  <h1>MZ-2500 Web <small class="web-version">Web v0.1.3 <span id="core-version" hidden></span></small></h1>
   <main>
     <div class="emulator-screen">
       <canvas id="canvas" width="640" height="448" tabindex="0" aria-label="MZ-2500の画面"></canvas>
@@ -310,6 +310,8 @@
           <button id="save-exit" type="button">終了して保存</button>
           <button id="save-screenshot" type="button">PNG保存</button>
           <button id="copy-screenshot" type="button">画像をコピー</button>
+          <button id="mouse-capture" type="button" disabled title="Ctrl＋Enterで切替、Escで解除">マウス操作</button>
+          <span id="mouse-capture-status" role="status" aria-live="polite"></span>
         </div>
         <output id="media-save-status" class="boot-help" aria-live="polite">変更はありません。</output>
         <details id="serial-panel">

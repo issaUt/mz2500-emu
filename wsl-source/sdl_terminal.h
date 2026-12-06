@@ -195,6 +195,34 @@ public:
         }
         return true;
     }
+    bool mouse_captured() const {
+#ifdef __EMSCRIPTEN__
+        return EM_ASM_INT({return Module.mouseCaptured?.()?1:0;})!=0;
+#else
+        return mouse_capture;
+#endif
+    }
+    bool set_mouse_capture(bool enabled) {
+        mouse_dx=mouse_dy=0;mouse_buttons=0;
+#ifdef __EMSCRIPTEN__
+        EM_ASM({Module.setMouseCapture?.(!!$0);},int(enabled));
+        return true;
+#else
+        if(enabled && !(SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS))return false;
+        if(SDL_SetRelativeMouseMode(enabled?SDL_TRUE:SDL_FALSE)!=0)return false;
+        SDL_SetWindowGrab(window,enabled?SDL_TRUE:SDL_FALSE);
+        SDL_ShowCursor(enabled?SDL_DISABLE:SDL_ENABLE);
+        SDL_GetRelativeMouseState(nullptr,nullptr);mouse_capture=enabled;return true;
+#endif
+    }
+    std::array<int,3> take_mouse_input() {
+#ifdef __EMSCRIPTEN__
+        return {EM_ASM_INT({return Module.takeMouseAxis?.(0)??0;}),EM_ASM_INT({return Module.takeMouseAxis?.(1)??0;}),EM_ASM_INT({return Module.mouseButtons?.()??0;})};
+#else
+        auto result=std::array<int,3>{mouse_dx,mouse_dy,int(mouse_buttons)};
+        mouse_dx=mouse_dy=0;return result;
+#endif
+    }
     std::uint8_t keyboard_port(unsigned column) const {
 #ifdef __EMSCRIPTEN__
         return keyboard.read(column) & web_keyboard.read(column);
@@ -307,8 +335,20 @@ public:
         keyboard.begin_frame();
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
-            if (close_requested(event)) return 0;
-            if (debugger_event && debugger_event(event)) continue;
+            if(event.type==SDL_WINDOWEVENT && (event.window.event==SDL_WINDOWEVENT_FOCUS_LOST || event.window.event==SDL_WINDOWEVENT_MINIMIZED))set_mouse_capture(false);
+            if (close_requested(event)) {set_mouse_capture(false);return 0;}
+#ifndef __EMSCRIPTEN__
+            if(event.type==SDL_KEYDOWN && event.key.windowID==SDL_GetWindowID(window) && event.key.keysym.scancode==SDL_SCANCODE_RETURN && (event.key.keysym.mod&KMOD_CTRL)){
+                if(!event.key.repeat){mouse_toggle_key=true;set_mouse_capture(!mouse_captured());}continue;
+            }
+            if(event.type==SDL_KEYUP && event.key.windowID==SDL_GetWindowID(window) && event.key.keysym.scancode==SDL_SCANCODE_RETURN && mouse_toggle_key){mouse_toggle_key=false;continue;}
+            if(mouse_captured() && event.type==SDL_MOUSEMOTION){mouse_dx=std::clamp(mouse_dx+event.motion.xrel,-32768,32767);mouse_dy=std::clamp(mouse_dy+event.motion.yrel,-32768,32767);continue;}
+            if(mouse_captured() && (event.type==SDL_MOUSEBUTTONDOWN || event.type==SDL_MOUSEBUTTONUP)){
+                const unsigned bit=event.button.button==SDL_BUTTON_LEFT?1:event.button.button==SDL_BUTTON_RIGHT?2:0;
+                if(event.type==SDL_MOUSEBUTTONDOWN)mouse_buttons|=bit;else mouse_buttons&=~bit;continue;
+            }
+#endif
+            if (debugger_event && debugger_event(event)) {set_mouse_capture(false);continue;}
             joysticks.handle(event);
 #ifndef __EMSCRIPTEN__
             if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
@@ -478,6 +518,7 @@ private:
         SDL_RenderFillRect(renderer, &panel);
         char label[64]{};
         std::snprintf(label, sizeof(label), "CMT  %s", cmt_state);
+        if(mouse_captured()&&!cmt_duration_ms)std::snprintf(label,sizeof(label),"MOUSE Ctrl+Enter");
 #ifdef __EMSCRIPTEN__
         draw_label(12, top + 4, label);
 #else
@@ -488,6 +529,7 @@ private:
         draw_label(reset_button.x + 8, top + 4, "RESET");
         draw_label(126, top + 4, label);
 #endif
+        if(mouse_captured()) draw_label(568,top+4,"M");
         const auto current = static_cast<unsigned>(cmt_position_ms / 1000);
         const auto duration = static_cast<unsigned>(cmt_duration_ms / 1000);
         if (cmt_duration_ms) {
@@ -576,6 +618,7 @@ private:
     template<class MountFloppy, class ApplySetting>
     bool settings(SdlMenu menu, MountFloppy mount_floppy, ApplySetting apply_setting)
     {
+        set_mouse_capture(false);
         const std::array<unsigned, 5> speeds{50, 100, 200, 400, 0};
         std::string_view status;
         std::string path;
@@ -660,6 +703,8 @@ private:
                 "Joystick input",
                 "JOY1 device...", "JOY2 device..."};
             if (menu == SdlMenu::Option) {
+                choices[7]="Mouse capture (Ctrl+Enter)";
+                checked[7]=mouse_captured();
                 checked[2] = joysticks.enabled;
 #ifdef _WIN32
                 choices[serial_option] = serial_label;
@@ -1224,6 +1269,7 @@ private:
 #endif
                 } else status = apply_setting(tape_actions[choice], 0, nullptr);
             }
+            else if(menu==SdlMenu::Option && choice==7){set_mouse_capture(true);break;}
             else if (menu == SdlMenu::Option && choice == 1) {
                 choosing_sound = true;
                 highlighted = volume_slider ? 0 : -1;
@@ -1502,6 +1548,8 @@ private:
     bool tape_fast_load = false;
     bool realtime_locked = false;
     unsigned compatibility_display = 0;
+    bool mouse_capture=false,mouse_toggle_key=false;
+    int mouse_dx=0,mouse_dy=0;unsigned mouse_buttons=0;
     bool menu_key_down = false;
     std::array<char, 80> menu_status{};
     std::vector<SDL_Point> menu_points;
