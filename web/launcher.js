@@ -2,54 +2,105 @@
     const screen = document.querySelector("#canvas");
     const mouseCaptureButton = document.querySelector("#mouse-capture");
     const mouseCaptureStatus = document.querySelector("#mouse-capture-status");
-    let mouseDelta = [0, 0], mouseButtonBits = 0, mouseToggleKey = false;
-    const mouseCaptured = () => document.pointerLockElement === screen;
-    const clearMouseInput = () => { mouseDelta = [0, 0]; mouseButtonBits = 0; };
-    function updateMouseCapture() {
-        clearMouseInput();
-        const captured = mouseCaptured();
-        mouseCaptureButton.textContent = captured ? "マウス解除" : "マウス操作";
-        mouseCaptureButton.setAttribute("aria-pressed", String(captured));
-        mouseCaptureStatus.textContent = captured ? "マウス取得中・Escで解除" : "";
+    let mouseInfo={mode:'iocs',valid:false},mouseTarget=[-1,-1];
+    let mouseTapPending=false,mouseInputGeneration=0;
+    let mouseDelta=[0,0], mouseButtonBits=0, mouseToggleKey=false;
+    let touchMouse=false, mouseControlEnabled=false, screenPointer=null;
+    const mouseHolds=new Map(), mousePulses=new Map(), mouseButtonWidgets=[];
+    const pointerCaptured=()=>document.pointerLockElement===screen;
+    const mouseCaptured=()=>touchMouse||pointerCaptured();
+    const supportsTouch=()=>navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches;
+    const touchMouseTools=document.createElement('div');touchMouseTools.className='touch-mouse-tools';
+    const touchMouseToggle=document.createElement('button');touchMouseToggle.type='button';touchMouseToggle.id='touch-mouse-toggle';touchMouseToggle.disabled=true;
+    touchMouseTools.append(touchMouseToggle);
+    document.querySelector('.gamepad').before(touchMouseTools);
+    const clearMouseInput=()=>{mouseInputGeneration=(mouseInputGeneration+1)>>>0;mouseTapPending=false;mouseDelta=[0,0];mouseTarget=[-1,-1];mouseButtonBits=0;screenPointer=null;mouseHolds.clear();mousePulses.clear();syncMouseButtons();};
+    function syncMouseButtons(){for(const {button,bit,alwaysVisible} of mouseButtonWidgets){button.disabled=!touchMouse||!mouseControlEnabled;button.hidden=!touchMouse&&!alwaysVisible;button.toggleAttribute('data-pressed',Boolean(mouseButtonBits&bit));button.setAttribute('aria-pressed',String(Boolean(mouseButtonBits&bit)));}}
+    function updateMouseCapture(){
+        const captured=mouseCaptured();
+        mouseCaptureButton.textContent=captured?'マウス解除':'マウス操作';mouseCaptureButton.setAttribute('aria-pressed',String(captured));
+        touchMouseToggle.textContent=touchMouse?'マウス操作 OFF':'マウス操作 ON';touchMouseToggle.setAttribute('aria-pressed',String(touchMouse));touchMouseToggle.disabled=!mouseControlEnabled;
+        mouseCaptureStatus.textContent=touchMouse?'タッチマウス有効・画面をなぞって移動':pointerCaptured()?'マウス取得中・Escで解除':'';
+        document.body.classList.toggle('touch-mouse-active',touchMouse);syncMouseButtons();
+        document.dispatchEvent(new Event('touchmousechange'));
     }
-    function setMouseCapture(enabled) {
-        if(enabled&&mouseCaptureButton.disabled)return;
-        if (!enabled) { if (mouseCaptured()) document.exitPointerLock(); clearMouseInput(); return; }
-        if (mouseCaptured()) return;
-        if (!screen.requestPointerLock) { mouseCaptureStatus.textContent = "このブラウザではマウス取得を利用できません。"; return; }
-        try {
-            screen.focus?.({preventScroll:true});
-            const result = screen.requestPointerLock();
-            result?.catch(() => { mouseCaptureStatus.textContent = "マウス操作ボタンから再度取得してください。"; });
-        } catch { mouseCaptureStatus.textContent = "マウス操作ボタンから再度取得してください。"; }
+    function setTouchMouse(enabled){
+        touchMouse=Boolean(enabled&&mouseControlEnabled);clearMouseInput();
+        if(touchMouse&&pointerCaptured())document.exitPointerLock();
+        updateMouseCapture();
     }
-    mouseCaptureButton.addEventListener("click", () => setMouseCapture(!mouseCaptured()));
-    const touchOnlyMouse = matchMedia("(hover: none) and (pointer: coarse)");
-    const updateMouseAvailability = () => { mouseCaptureButton.hidden = touchOnlyMouse.matches; if (touchOnlyMouse.matches) setMouseCapture(false); };
-    touchOnlyMouse.addEventListener("change", updateMouseAvailability);
-    updateMouseAvailability();
-    document.addEventListener("pointerlockchange", updateMouseCapture);
-    document.addEventListener("pointerlockerror", () => { mouseCaptureStatus.textContent = "マウス取得が許可されませんでした。"; });
-    document.addEventListener("mousemove", event => { if(mouseCaptured()) { mouseDelta[0]=Math.max(-32768,Math.min(32767,mouseDelta[0]+event.movementX));mouseDelta[1]=Math.max(-32768,Math.min(32767,mouseDelta[1]+event.movementY)); } });
-    for (const type of ["mousedown", "mouseup"]) document.addEventListener(type, event => {
-        if(!mouseCaptured())return;
-        const bit=event.button===0?1:event.button===2?2:0;
-        if(type==="mousedown")mouseButtonBits|=bit;else mouseButtonBits&=~bit;
-        event.preventDefault();event.stopImmediatePropagation();
+    function setMouseCapture(enabled){
+        if(!enabled){touchMouse=false;if(pointerCaptured())document.exitPointerLock();clearMouseInput();updateMouseCapture();return;}
+        if(!mouseControlEnabled)return;
+        if(matchMedia('(hover:none) and (pointer:coarse)').matches){setTouchMouse(true);return;}
+        if(pointerCaptured())return;
+        if(!screen.requestPointerLock){mouseCaptureStatus.textContent='このブラウザではマウス取得を利用できません。';return;}
+        try{screen.focus({preventScroll:true});screen.requestPointerLock()?.catch(()=>{mouseCaptureStatus.textContent='マウス操作ボタンから再度取得してください。';});}
+        catch{mouseCaptureStatus.textContent='マウス操作ボタンから再度取得してください。';}
+    }
+    function createMouseButton(bit,label,alwaysVisible=false){
+        const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.mouseButton=String(bit);button.hidden=true;
+        mouseButtonWidgets.push({button,bit,alwaysVisible});
+        const release=e=>{if(!mouseHolds.has(e.pointerId))return;mouseHolds.delete(e.pointerId);mouseButtonBits=[...mouseHolds.values()].reduce((a,b)=>a|b,0);syncMouseButtons();};
+        button.title='触れている間だけ押下、離すと解放';
+        button.addEventListener('pointerdown',e=>{if(!touchMouse||!mouseControlEnabled||e.button!==0)return;e.preventDefault();mouseHolds.set(e.pointerId,bit);mouseButtonBits=[...mouseHolds.values()].reduce((a,b)=>a|b,0);if(screenPointer)screenPointer.tap=false;button.setPointerCapture(e.pointerId);syncMouseButtons();});
+        for(const type of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(type,release);
+        return button;
+    }
+    touchMouseTools.prepend(createMouseButton(1,'マウス左'),createMouseButton(2,'マウス右'));
+    touchMouseToggle.addEventListener('click',()=>setTouchMouse(!touchMouse));
+    mouseCaptureButton.addEventListener('click',()=>setMouseCapture(!mouseCaptured()));
+    const touchOnlyMouse=matchMedia('(hover:none) and (pointer:coarse)');
+    const updateMouseAvailability=()=>{mouseCaptureButton.hidden=touchOnlyMouse.matches;touchMouseTools.hidden=!supportsTouch();};
+    touchOnlyMouse.addEventListener('change',updateMouseAvailability);updateMouseAvailability();updateMouseCapture();
+    document.addEventListener('pointerlockchange',()=>{clearMouseInput();updateMouseCapture();});
+    document.addEventListener('pointerlockerror',()=>{mouseCaptureStatus.textContent='マウス取得が許可されませんでした。';});
+    document.addEventListener('mousemove',e=>{if(pointerCaptured()){if(mouseInfo.mode==='iocs'&&mouseInfo.valid){if(mouseTarget[0]<0)mouseTarget=[mouseInfo.x*640/mouseInfo.width,mouseInfo.y*400/mouseInfo.height];const r=screen.getBoundingClientRect();mouseTarget=[Math.max(0,Math.min(639,mouseTarget[0]+e.movementX*640/r.width)),Math.max(0,Math.min(399,mouseTarget[1]+e.movementY*448/r.height))];}mouseDelta[0]=Math.max(-32768,Math.min(32767,mouseDelta[0]+e.movementX));mouseDelta[1]=Math.max(-32768,Math.min(32767,mouseDelta[1]+e.movementY));}});
+    for(const type of ['mousedown','mouseup'])document.addEventListener(type,e=>{if(!pointerCaptured())return;const bit=e.button===0?1:e.button===2?2:0;if(type==='mousedown')mouseButtonBits|=bit;else mouseButtonBits&=~bit;e.preventDefault();e.stopImmediatePropagation();},true);
+    function targetMouse(e){const r=screen.getBoundingClientRect();mouseTarget=[Math.max(0,Math.min(639,Math.round((e.clientX-r.left)*640/r.width))),Math.max(0,Math.min(399,Math.round((e.clientY-r.top)*448/r.height-24)))];}
+    function inMouseScreen(e){const r=screen.getBoundingClientRect();const y=(e.clientY-r.top)*448/r.height;return e.clientX>=r.left&&e.clientX<r.right&&y>=24&&y<424;}
+    screen.addEventListener('pointerdown',e=>{if(!touchMouse||!mouseControlEnabled||e.pointerType==='mouse'||!inMouseScreen(e))return;e.preventDefault();if(screenPointer)return;screen.setPointerCapture(e.pointerId);targetMouse(e);screenPointer={id:e.pointerId,x:e.clientX,y:e.clientY,start:performance.now(),distance:0,tap:!mouseButtonBits};});
+    screen.addEventListener('pointermove',e=>{
+        if(!touchMouse||screenPointer?.id!==e.pointerId)return;e.preventDefault();const r=screen.getBoundingClientRect(),dx=e.clientX-screenPointer.x,dy=e.clientY-screenPointer.y;
+        if(inMouseScreen(e)){targetMouse(e);mouseDelta[0]=Math.max(-32768,Math.min(32767,mouseDelta[0]+dx*640/r.width));mouseDelta[1]=Math.max(-32768,Math.min(32767,mouseDelta[1]+dy*448/r.height));}
+        screenPointer.distance+=Math.abs(dx)+Math.abs(dy);screenPointer.x=e.clientX;screenPointer.y=e.clientY;if(mouseButtonBits)screenPointer.tap=false;
+    });
+    function finishMouseTouch(e){if(screenPointer?.id!==e.pointerId)return;const p=screenPointer;screenPointer=null;if(e.type==='pointerup'&&p.tap&&p.distance<=6&&performance.now()-p.start<350&&!mouseButtonBits&&inMouseScreen(e)){targetMouse(e);mouseTapPending=true;}}
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])screen.addEventListener(type,finishMouseTouch);
+    for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>{
+        const bit=mouseHolds.get(e.pointerId);
+        if(bit){mouseHolds.delete(e.pointerId);mouseButtonBits=[...mouseHolds.values()].reduce((a,b)=>a|b,0);if(type==='pointercancel')mousePulses.delete(bit);syncMouseButtons();}
+        finishMouseTouch(e);
     },true);
-    screen.addEventListener("contextmenu", event => {if(mouseCaptured())event.preventDefault();});
-    document.addEventListener("keydown", event => {
-        if(event.code==="Enter"&&event.ctrlKey&&(mouseCaptured()||document.activeElement===screen)){
-            event.preventDefault();event.stopImmediatePropagation();if(!event.repeat){mouseToggleKey=true;setMouseCapture(!mouseCaptured());}
-        }
-    },true);
-    document.addEventListener("keyup", event => {if(event.code==="Enter"&&mouseToggleKey){mouseToggleKey=false;event.preventDefault();event.stopImmediatePropagation();}},true);
-    window.addEventListener("blur",()=>setMouseCapture(false));
-    document.addEventListener("visibilitychange",()=>{if(document.hidden)setMouseCapture(false);});
+    window.addEventListener('pagehide',()=>setMouseCapture(false));
+    screen.addEventListener('contextmenu',e=>{if(mouseCaptured())e.preventDefault();});
+    document.addEventListener('keydown',e=>{if(e.code==='Escape'&&touchMouse){setTouchMouse(false);return;}if(e.code==='Enter'&&e.ctrlKey&&(mouseCaptured()||document.activeElement===screen)){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat){mouseToggleKey=true;setMouseCapture(!mouseCaptured());}}},true);
+    document.addEventListener('keyup',e=>{if(e.code==='Enter'&&mouseToggleKey){mouseToggleKey=false;e.preventDefault();e.stopImmediatePropagation();}},true);
+    window.addEventListener('blur',()=>setMouseCapture(false));
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)setMouseCapture(false);});
+
     const tabs = [...document.querySelectorAll(".work-tabs [role=tab]")];
     const debugRun = document.querySelector("#debug-run");
     const debugStep = document.querySelector("#debug-step");
     const debugStatus = document.querySelector("#debug-status");
+    const cpuClock = document.querySelector("#cpu-clock");
+    const executionSpeed = document.querySelector("#execution-speed");
+    const executionRate = document.querySelector("#execution-rate");
+    if (document.body.hasAttribute("data-legacy-core")) {
+        for (const option of cpuClock.options) option.disabled = Number(option.value) > 6000000;
+    }
+    let timingRequest = 0;
+    for (const [element, key] of [[cpuClock,"cpu-clock"],[executionSpeed,"execution-speed"]]) {
+        try {
+            const value = localStorage.getItem(key);
+            if ([...element.options].some(option => option.value === value)) element.value = value;
+        } catch {}
+        element.addEventListener("change", () => {
+            try { localStorage.setItem(key, element.value); } catch {}
+            timingRequest = (Number(cpuClock.value) / 1000000) | (Number(executionSpeed.value) << 8);
+            executionRate.textContent = "計測中";
+        });
+    }
     const debugRegisters = document.querySelector("#debug-registers");
     const debugLine = document.querySelector("#debug-line");
     const debugSend = document.querySelector("#debug-send");
@@ -60,6 +111,7 @@
         debugLog.textContent = (debugLog.textContent + text).slice(-24000);
         debugLog.scrollTop = debugLog.scrollHeight;
     };
+    if (document.body.hasAttribute("data-legacy-core") && Number(cpuClock.value) > 6000000) cpuClock.value = "6000000";
     function submitDebuggerLine(backwards = false) {
         if (debuggerComposing) return;
         const command = debugLine.value.replace(/[\uff01-\uff5e]/g,
@@ -96,6 +148,7 @@
     pcgMode.addEventListener("change", () => { debugScreens[0].next = 0; });
     let selectedTab = 0, debugCommand = 0, paused = false;
     function selectTab(index) {
+        releaseAllInput();
         setMouseCapture(false);
         selectedTab = index;
         const current = tabs[index];
@@ -133,8 +186,12 @@
         });
     }
     function setExecutionState(state, pc) {
-        mouseCaptureButton.disabled=state!=="running";
-        if(state!=="running")setMouseCapture(false);
+        executionRate.textContent = state === "paused" ? "一時停止" : "達成率 --";
+        if(state!=="running")releaseAllInput();
+        mouseControlEnabled=state==="running";
+        mouseCaptureButton.disabled=!mouseControlEnabled;
+        if(!mouseControlEnabled)setMouseCapture(false);
+        updateMouseCapture();
         paused = state === "paused";
         debugRun.disabled = state === "idle";
         debugStep.disabled = !paused;
@@ -314,6 +371,10 @@
     const padButtons = gamepad.querySelector(".gamepad-buttons");
     const dockKeyboard = document.querySelector("#keyboard");
     const dockViewport = window.matchMedia("(max-width: 560px) and (orientation: portrait)");
+    const tabletViewport = window.matchMedia("(min-width: 600px) and (min-height: 600px)");
+    const coarsePointer = window.matchMedia("(any-pointer: coarse)");
+    const tabletEligible = () => tabletViewport.matches && (navigator.maxTouchPoints > 0 || coarsePointer.matches);
+    const canDock = () => dockViewport.matches || tabletEligible();
     const inputDock = document.createElement("div");
     inputDock.className = "input-dock";
     inputDock.hidden = true;
@@ -334,6 +395,17 @@
         dockModes.set(mode, button);
         dockSwitch.append(button);
     }
+    const dockTypingArea = document.createElement("div");
+    dockTypingArea.className = "dock-typing-area";
+    const numericHome = document.createComment("numeric keyboard home");
+    let dockNumeric = false;
+    const dockNumericToggle = document.createElement("button");
+    dockNumericToggle.type = "button";
+    dockNumericToggle.textContent = "テンキー";
+    dockNumericToggle.setAttribute("aria-pressed", "false");
+    dockNumericToggle.hidden = true;
+    dockNumericToggle.addEventListener("click", () => setDockNumeric(!dockNumeric));
+    dockSwitch.insertBefore(dockNumericToggle,dockModes.get("off"));
     const dockCursorRow = document.createElement("div");
     dockCursorRow.className = "dock-cursor-row";
     dockCursorRow.setAttribute("role", "group");
@@ -342,12 +414,28 @@
     const dockCursorKeys = [];
     inputDock.append(dockSwitch, dockCursorRow);
     dockKeyboard.append(inputDock);
+    const dockMouseToggle=document.createElement("button");dockMouseToggle.type="button";dockMouseToggle.id="dock-mouse-toggle";
+    dockMouseToggle.addEventListener("click",()=>setTouchMouse(!touchMouse));
+    const dockMousePanel=document.createElement("div");dockMousePanel.className="dock-mouse-panel";
+    const syncDockMouse=()=>{
+        dockMouseToggle.textContent=touchMouse?"マウス解除":"マウス操作";
+        dockMouseToggle.disabled=!mouseControlEnabled;dockMouseToggle.setAttribute("aria-pressed",String(touchMouse));
+        dockMouseToggle.title="画面に触れて移動。左右ボタンは触れている間だけ押下します。";
+    };
+    document.addEventListener("touchmousechange",syncDockMouse);
+    dockMousePanel.append(createMouseButton(1,"マウス左",true),createMouseButton(2,"マウス右",true));
+    const dockMouseTools=document.createElement("div");dockMouseTools.className="dock-mouse-tools";dockMouseTools.append(dockMousePanel,dockMouseToggle);dockSwitch.prepend(dockMouseTools);syncDockMouse();syncMouseButtons();
     let dockMode = "off";
     function setInputDock(mode) {
         if (mode === dockMode) return;
+        releaseAllInput();
         const mainKeyboard = dockKeyboard.querySelector(".keyboard-block:not(.numeric-block)");
-        if (dockMode === "pad") dockKeyboard.prepend(padButtons);
+        if (dockMode === "pad") {
+            if (dockViewport.matches) dockKeyboard.prepend(padButtons);
+            else gamepad.append(padButtons);
+        }
         if (dockMode === "keyboard") {
+            setDockNumeric(false);
             const numericKeyboard = dockKeyboard.querySelector(".numeric-block");
             dockKeyboard.insertBefore(mainKeyboard, numericKeyboard);
         }
@@ -355,15 +443,49 @@
         inputDock.hidden = mode === "off";
         if (mode === "pad") inputDock.append(padButtons);
         if (mode === "keyboard") {
-            inputDock.append(mainKeyboard, dockCursorRow);
-            for (const { key } of dockCursorKeys) dockCursorRow.append(key);
-        } else {
-            for (const { key, placeholder } of dockCursorKeys) placeholder.after(key);
+            dockTypingArea.append(mainKeyboard);
+            inputDock.append(dockTypingArea, dockCursorRow);
         }
+        dockTypingArea.hidden = mode !== "keyboard";
+        dockNumericToggle.hidden = mode !== "keyboard";
+        placeDockCursors();
         dockCursorRow.hidden = mode !== "keyboard";
         for (const name of ["pad", "keyboard"])
             dockModes.get(name).setAttribute("aria-pressed", String(name === mode));
         padDockToggle.hidden = mode !== "off";
+        updateTabletDockLayout();
+        if (mode !== "off" && tabletEligible()) window.scrollTo(0, 0);
+    }
+    function placeDockCursors() {
+        for (const {key,placeholder} of dockCursorKeys) {
+            if (dockMode === "keyboard" && !dockNumeric) dockCursorRow.append(key);
+            else placeholder.after(key);
+        }
+    }
+    function setDockNumeric(enabled) {
+        releaseAllInput();
+        const numeric = dockKeyboard.querySelector(".numeric-block");
+        if (!numeric) return;
+        dockNumeric = Boolean(enabled && dockMode === "keyboard");
+        if (!numericHome.parentNode) numeric.before(numericHome);
+        if (dockNumeric) dockTypingArea.append(numeric);
+        else numericHome.after(numeric);
+        dockTypingArea.classList.toggle("numeric-mode", dockNumeric);
+        dockNumericToggle.setAttribute("aria-pressed", String(dockNumeric));
+        for (const key of dockTypingArea.querySelectorAll(".dock-masked-key")) key.classList.remove("dock-masked-key");
+        placeDockCursors();
+        if (dockNumeric) requestAnimationFrame(updateNumericMask);
+    }
+    function updateNumericMask() {
+        if (!dockNumeric || dockMode !== "keyboard") return;
+        const main = dockTypingArea.querySelector(".keyboard-block:not(.numeric-block)");
+        const box = main.getBoundingClientRect();
+        const space = main.querySelector(".space-key").getBoundingClientRect();
+        const width = Math.max(0, Math.min(box.width * .26, box.right - space.right - 4));
+        dockTypingArea.style.setProperty("--numeric-width", `${width}px`);
+        const edge = box.right - width;
+        for (const key of main.querySelectorAll("button"))
+            key.classList.toggle("dock-masked-key", !key.classList.contains("space-key") && key.getBoundingClientRect().right > edge);
     }
     padDockToggle.textContent = "操作を画面下に固定";
     padDockToggle.removeAttribute("aria-pressed");
@@ -379,22 +501,42 @@
     const mobilePadToolbar = document.createElement("div");
     mobilePadToolbar.className = "mobile-pad-toolbar";
     function updatePadPlacement() {
+        document.body.classList.toggle("tablet-eligible", tabletEligible());
         if (dockViewport.matches) {
             mobilePadToolbar.append(padDockToggle, joyPort, highlightLabel);
             mobilePadSettings.append(mobilePadToolbar, joyReadStatus);
-            dockKeyboard.prepend(padButtons, mobilePadSettings);
+            if (dockMode !== "pad") dockKeyboard.prepend(padButtons);
+            dockKeyboard.prepend(mobilePadSettings);
         } else {
-            setInputDock("off");
-            gamepad.prepend(joyPort);
-            gamepad.append(padDockToggle, padButtons);
+            if (!tabletEligible()) setInputDock("off");
+            if (joyPort.parentElement !== dockSwitch || dockMode === "off") gamepad.prepend(joyPort);
+            gamepad.before(padDockToggle,touchMouseTools);
+            if (dockMode !== "pad") gamepad.append(padButtons);
             joyTrace.before(highlightLabel, joyReadStatus);
             mobilePadSettings.remove();
         }
+        updateTabletDockLayout();
+        if (dockNumeric) requestAnimationFrame(updateNumericMask);
     }
+    function updateTabletDockLayout() {
+        const active = tabletEligible() && dockMode !== "off" && !document.querySelector("#panel-controls").hidden;
+        document.body.classList.toggle("tablet-docked", active);
+        document.body.style.setProperty("--tablet-viewport-height", `${window.visualViewport?.height ?? innerHeight}px`);
+        if (active && joyPort.parentElement !== dockSwitch) dockSwitch.append(joyPort);
+        else if (!active) {
+            if (dockViewport.matches && joyPort.parentElement !== mobilePadToolbar) mobilePadToolbar.append(joyPort);
+            else if (!dockViewport.matches && joyPort.parentElement !== gamepad) gamepad.prepend(joyPort);
+        }
+    }
+    new MutationObserver(updateTabletDockLayout).observe(document.querySelector("#panel-controls"), {attributes:true,attributeFilter:["hidden"]});
+    window.addEventListener("resize", updatePadPlacement);
+    window.visualViewport?.addEventListener("resize", updateTabletDockLayout);
+    coarsePointer.addEventListener("change", updatePadPlacement);
     dockViewport.addEventListener("change", updatePadPlacement);
     updatePadPlacement();
     new ResizeObserver(() => {
         document.body.style.setProperty("--dock-height", inputDock.offsetHeight + "px");
+        if (dockNumeric) requestAnimationFrame(updateNumericMask);
     }).observe(inputDock);
     if (new URLSearchParams(window.location.search).has("joytrace")) joyTrace.hidden = false;
     const joyTraceLines = [];
@@ -478,6 +620,31 @@
     const pressedKeytops = new Map();
     const keyTransitions = [];
     const sampledKeys = new Set();
+    const guestWebKeys = new Set();
+    function releaseKeyPointer(pointerId) {
+        const key = pressedKeytops.get(pointerId);
+        if (!key) return;
+        pressedKeytops.delete(pointerId);
+        if (![...pressedKeytops.values()].includes(key)) keyTransitions.push(-scancodes[key.codes[0]]);
+        try { if (key.hasPointerCapture(pointerId)) key.releasePointerCapture(pointerId); } catch {}
+        showKeytop(key);
+    }
+    function releaseAllInput() {
+        const releases = new Set([...guestWebKeys, ...keyTransitions.map(Math.abs)]);
+        for (const key of pressedKeytops.values()) releases.add(scancodes[key.codes[0]]);
+        const captures = [...pressedKeytops];
+        pressedKeytops.clear(); physicalKeys.clear(); keyTransitions.length = 0; sampledKeys.clear();
+        for (const scan of releases) keyTransitions.push(-scan);
+        for (const [id,key] of captures) try { if (key.hasPointerCapture(id)) key.releasePointerCapture(id); } catch {}
+        for (const key of new Set(keyboardKeys.values())) showKeytop(key);
+        clearPad();
+    }
+    document.addEventListener("pointerup", e => {releaseKeyPointer(e.pointerId);heldPadKeys.delete(e.pointerId);showPad();}, true);
+    document.addEventListener("pointercancel", e => {releaseKeyPointer(e.pointerId);heldPadKeys.delete(e.pointerId);showPad();}, true);
+    document.addEventListener("touchcancel", releaseAllInput, {passive:true});
+    document.addEventListener("visibilitychange", () => {if(document.hidden)releaseAllInput();});
+    window.addEventListener("pagehide", releaseAllInput);
+    window.addEventListener("orientationchange", releaseAllInput);
     // SDL scancodes use USB HID positions. JIS keys use SDL's international codes.
     const scancodes = {
         Enter: 40, Escape: 41, Backspace: 42, Tab: 43, Space: 44, Minus: 45,
@@ -553,11 +720,9 @@
                 pressedKeytops.set(event.pointerId, key);
                 showKeytop(key);
             });
-            key.addEventListener("lostpointercapture", event => {
-                if (!pressedKeytops.delete(event.pointerId)) return;
-                if (![...pressedKeytops.values()].includes(key)) keyTransitions.push(-scan);
-                showKeytop(key);
-            });
+            key.addEventListener("lostpointercapture", event => releaseKeyPointer(event.pointerId));
+            key.addEventListener("pointerup", event => releaseKeyPointer(event.pointerId));
+            key.addEventListener("pointercancel", event => releaseKeyPointer(event.pointerId));
             key.addEventListener("click", event => {
                 if (!running || event.detail !== 0) return;
                 screen.focus();
@@ -606,14 +771,7 @@
         physicalKeys.clear();
         for (const key of keyboardKeys.values()) showKeytop(key);
     });
-    window.addEventListener("blur", () => {
-        const held = new Set(pressedKeytops.values());
-        pressedKeytops.clear();
-        for (const key of held) {
-            keyTransitions.push(-scancodes[key.codes[0]]);
-            showKeytop(key);
-        }
-    });
+    window.addEventListener("blur", releaseAllInput);
     const hddRomRequired = document.querySelector("#hdd-rom-required");
     const media = [
         { id: "ipl", label: "IPL ROM", path: "/IPL.ROM", valid: size => size === 32768 },
@@ -1003,6 +1161,27 @@
         },
         serial: window.webSerial,
         bootMode: () => Number(bootMode.value),
+        profileEnabled: new URLSearchParams(location.search).has("profile"),
+        executionProfile(core, render, wait) {
+            let output = document.querySelector("#execution-profile");
+            if (!output) {
+                output = document.createElement("output"); output.id = "execution-profile";
+                output.style.cssText = "display:block;font-size:.75rem;margin-top:6px;overflow-wrap:anywhere";
+                document.querySelector(".debug-controls").after(output);
+            }
+            output.textContent = `1フレーム: 実行 ${core.toFixed(1)}ms / 描画 ${render.toFixed(1)}ms / 待機 ${wait.toFixed(1)}ms`;
+        },
+        initialCpuClock() { timingRequest = 0; return Number(cpuClock.value); },
+        initialExecutionSpeed: () => Number(executionSpeed.value),
+        takeTimingRequest() { const request = timingRequest; timingRequest = 0; return request; },
+        executionRate(clock, speed, measured) {
+            if (!timingRequest) {
+                cpuClock.value = String(clock);
+                executionSpeed.value = String(speed);
+            }
+            executionRate.textContent = paused ? "一時停止" : measured < 0 ? "計測中"
+                : speed ? `達成率 ${Math.round(measured * 10000 / speed)}%` : `実測 ×${measured.toFixed(2)}`;
+        },
         setBootMode,
         showMachineMode,
         takeDebugCommand() {
@@ -1152,9 +1331,20 @@
         },
         canvas: screen,
         mouseCaptured,
+        mouseInputGeneration(){return mouseInputGeneration;},
         setMouseCapture,
-        takeMouseAxis(axis) {const delta=mouseDelta[axis];mouseDelta[axis]=0;return delta;},
-        mouseButtons() {return mouseCaptured()?mouseButtonBits:0;},
+        mouseCoordinatePreference(){try{return localStorage.getItem('mouse-coordinates')||'iocs';}catch{return 'iocs';}},
+        mouseCoordinates(value){if(value.mode!==mouseInfo.mode){try{localStorage.setItem('mouse-coordinates',value.mode);}catch{}}mouseInfo=value;},
+        getMouseCoordinates(){return {...mouseInfo};},
+        mouseTarget(axis){return mouseTarget[axis];},
+        mouseTargetComplete(){if(!screenPointer)mouseTarget=[-1,-1];},
+        takeMouseAxis(axis) {const delta=Math.trunc(mouseDelta[axis]);mouseDelta[axis]-=delta;return delta;},
+        mouseButtons() {
+            if(!mouseCaptured())return 0;
+            let bits=mouseButtonBits;
+            if(mouseTapPending){bits|=4;mouseTapPending=false;}
+            return bits;
+        },
         noInitialRun: true,
         onRuntimeInitialized() {
             if (typeof Module._mz2500_core_version === "function") {
@@ -1203,7 +1393,9 @@
                 return 0;
             }
             sampledKeys.add(Math.abs(next));
-            return keyTransitions.shift();
+            const transition = keyTransitions.shift();
+            if (transition > 0) guestWebKeys.add(transition); else guestWebKeys.delete(-transition);
+            return transition;
         },
         mediaNext(pointer, capacity) {
             if (!pending) return 0;

@@ -1,4 +1,5 @@
 #include "serial_sio.h"
+#include "mouse_input_session.h"
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -27,7 +28,17 @@ template<class Sio> void run(){
  std::cout<<"mouse: selection, DTR edge, serial timing, buttons/deltas/overflow, RX vector, first-character mode, release, RETI passed\n";
 }
 
-int main(){run<SerialSio<NullWire>>();
+static void host_input_boundaries(){
+ MouseInputSession session;check(session.update(0,false,false));check(!session.update(0,false,false));check(session.update(1,true,false));check(session.update(1,true,true));check(session.update(2,true,true));
+ SioMouse m;m.selected=true;int remaining=40;bool settled=false;
+ m.absolute_input=[&](int& x,int& y){x=remaining;y=0;return true;};m.absolute_ready=[&]{return settled;};m.move(0,0,4);
+ const auto packet=[&](unsigned tick){m.request(tick,1);m.advance(tick+3,1,true);return std::array<unsigned,3>{m.read(),m.read(),m.read()};};
+ check(packet(0)[0]==0);remaining=0;settled=true;check(packet(10)[0]==1);check(packet(20)[0]==0);
+ m.absolute_input={};m.absolute_ready={};m.move(0,0,1);m.move(0,0,0);check(packet(30)[0]==1);check(packet(40)[0]==0);
+ m.move(100,100,5);m.release();check((packet(50)==std::array<unsigned,3>{0,0,0}));
+ std::cout<<"mouse: capture/IOCS handover reset, delayed tap, short click and release passed\n";
+}
+int main(){host_input_boundaries();run<SerialSio<NullWire>>();
 #ifdef _WIN32
 run<WindowsSerial>();
 #endif

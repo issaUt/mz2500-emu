@@ -14,7 +14,7 @@ ho-oginoさんの開発されている SLANGクロスコンパイラと シャ�
 
 今後は、SLANGやBASIC-M25向けのコンパイラ、MMLコンパイラ、画像変換などのツールから、生成したデータをエミュレータで試すまでの手順をつなげていく予定です。
 
-## Core v0.1.2 / Web v0.1.3
+## Core v0.1.3 / Web v0.1.4
 
 | 版 | 配布内容 |
 | --- | --- |
@@ -35,6 +35,6 @@ Web版開発のきっかけをくださったho-oginoさん、実機の挙動を
 ## 公開リンク
 
 - [Web版を開く](https://issaut.github.io/mz2500-emu/web/)
-- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.1)
+- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.3)
 - [WSL向けSDL版ソース](wsl-source/)
 - [変更履歴](ChangeLog.md)

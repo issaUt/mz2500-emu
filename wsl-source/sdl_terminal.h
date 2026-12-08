@@ -1,6 +1,9 @@
 #pragma once
 #include <functional>
 #include "sdl_keyboard.h"
+#include "execution_rate.h"
+#include "iocs_mouse.h"
+#include "mouse_input_session.h"
 #include "sdl_joystick.h"
 #include "sdl_menu_font.h"
 #include "text_frame.h"
@@ -59,6 +62,9 @@ public:
         // Japanese input is handled by the guest keyboard and ROM.
         ImmDisableIME(static_cast<DWORD>(-1));
 #endif
+#ifdef __EMSCRIPTEN__
+        web_profile = EM_ASM_INT({return Module.profileEnabled ? 1 : 0;}) != 0;
+#endif
         SDL_SetMainReady();
         if (SDL_Init(SDL_INIT_VIDEO) < 0) return false;
         joysticks.initialize(SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0);
@@ -103,6 +109,7 @@ public:
             SDL_TEXTUREACCESS_STREAMING, text_width, text_height);
         SDL_StopTextInput();
         next_frame = SDL_GetPerformanceCounter();
+        reset_execution_rate();
         return texture != nullptr;
     }
     bool open_audio(unsigned source_rate)
@@ -128,7 +135,7 @@ public:
         audio_bytes_per_second = obtained.freq * obtained.channels * sizeof(std::int16_t);
         return true;
     }
-    void debugger_pause_audio() { clear_audio(); }
+    void debugger_pause_audio() { clear_audio(); reset_execution_rate(); }
 #ifndef __EMSCRIPTEN__
     bool debugger_present(const RasterText& text, const GraphicsFrame& graphics)
     {
@@ -167,6 +174,7 @@ public:
     {
         clear_audio();
         next_frame = SDL_GetPerformanceCounter();
+        reset_execution_rate();
         raster_x = raster_y = 0;
         disk_activity.fill(false);
         emm_active = false;
@@ -195,6 +203,52 @@ public:
         }
         return true;
     }
+    bool mouse_iocs=true;
+    IocsMouseSnapshot mouse_snapshot;
+    MouseInputSession mouse_session;unsigned mouse_generation=0;
+    bool synchronize_mouse_session(){
+#ifdef __EMSCRIPTEN__
+        const auto generation=unsigned(EM_ASM_INT({return Module.mouseInputGeneration?.()??0;}));
+#else
+        const auto generation=mouse_generation;
+#endif
+        const bool changed=mouse_session.update(generation,mouse_captured(),mouse_iocs&&mouse_snapshot.valid);
+        if(changed)mouse_move_pending=mouse_position_ready=false;
+        return changed;
+    }
+    bool mouse_position_ready=false,mouse_move_pending=false;int mouse_move_from_x=0,mouse_move_from_y=0;
+    void update_mouse_snapshot(const IocsMouseSnapshot& value) {
+        mouse_snapshot=value;
+#ifdef __EMSCRIPTEN__
+        EM_ASM({Module.mouseCoordinates?.({mode:$0?'iocs':'relative',valid:!!$1,x:$2,y:$3,minX:$4,minY:$5,maxX:$6,maxY:$7,width:$8,height:$9,visible:!!$10});},int(mouse_iocs),int(value.valid),value.x,value.y,value.min_x,value.min_y,value.max_x,value.max_y,value.screen_width,value.screen_height,int(value.visible));
+#endif
+    }
+    bool absolute_mouse_correction(int& dx,int& dy) {
+        mouse_position_ready=false;
+        if(!mouse_iocs || !mouse_captured()){mouse_move_pending=false;return false;}
+        if(!mouse_snapshot.valid){mouse_move_pending=false;dx=dy=0;return true;}
+        int x,y;
+#ifdef __EMSCRIPTEN__
+        x=EM_ASM_INT({return Module.mouseTarget?.(0)??-1;});
+        y=EM_ASM_INT({return Module.mouseTarget?.(1)??-1;});
+#else
+        x=mouse_target_x;y=mouse_target_y;
+#endif
+        if(x<0||y<0){dx=dy=0;mouse_move_pending=false;mouse_position_ready=true;return true;}
+        if(mouse_move_pending && mouse_snapshot.x==mouse_move_from_x && mouse_snapshot.y==mouse_move_from_y){dx=dy=0;return true;}
+        mouse_move_pending=false;
+        const auto delta=mouse_snapshot.correction(x*mouse_snapshot.screen_width/640,y*mouse_snapshot.screen_height/400);dx=delta[0];dy=delta[1];
+        mouse_position_ready=dx==0&&dy==0;
+        if(mouse_position_ready){
+#ifdef __EMSCRIPTEN__
+            EM_ASM({Module.mouseTargetComplete?.();});
+#else
+            mouse_target_x=mouse_target_y=-1;
+#endif
+        }
+        if(!mouse_position_ready){mouse_move_pending=true;mouse_move_from_x=mouse_snapshot.x;mouse_move_from_y=mouse_snapshot.y;}
+        return true;
+    }
     bool mouse_captured() const {
 #ifdef __EMSCRIPTEN__
         return EM_ASM_INT({return Module.mouseCaptured?.()?1:0;})!=0;
@@ -203,13 +257,14 @@ public:
 #endif
     }
     bool set_mouse_capture(bool enabled) {
-        mouse_dx=mouse_dy=0;mouse_buttons=0;
+        ++mouse_generation;
+        mouse_dx=mouse_dy=0;mouse_buttons=0;mouse_target_x=mouse_target_y=-1;mouse_move_pending=mouse_position_ready=false;
 #ifdef __EMSCRIPTEN__
         EM_ASM({Module.setMouseCapture?.(!!$0);},int(enabled));
         return true;
 #else
         if(enabled && !(SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS))return false;
-        if(SDL_SetRelativeMouseMode(enabled?SDL_TRUE:SDL_FALSE)!=0)return false;
+        if(SDL_SetRelativeMouseMode(enabled&&!mouse_iocs?SDL_TRUE:SDL_FALSE)!=0)return false;
         SDL_SetWindowGrab(window,enabled?SDL_TRUE:SDL_FALSE);
         SDL_ShowCursor(enabled?SDL_DISABLE:SDL_ENABLE);
         SDL_GetRelativeMouseState(nullptr,nullptr);mouse_capture=enabled;return true;
@@ -246,6 +301,7 @@ public:
         if (next != tape_fast_load) {
             tape_fast_load = next;
             next_frame = SDL_GetPerformanceCounter();
+        reset_execution_rate();
             clear_audio();
         }
         return tape_fast_load;
@@ -266,6 +322,7 @@ public:
         z80_hz = clock;
         speed_percent = midi ? 100 : speed;
         realtime_locked = midi;
+        reset_execution_rate();
     }
     unsigned z80_clock() const { return z80_hz; }
     unsigned execution_speed() const { return speed_percent; }
@@ -342,7 +399,8 @@ public:
                 if(!event.key.repeat){mouse_toggle_key=true;set_mouse_capture(!mouse_captured());}continue;
             }
             if(event.type==SDL_KEYUP && event.key.windowID==SDL_GetWindowID(window) && event.key.keysym.scancode==SDL_SCANCODE_RETURN && mouse_toggle_key){mouse_toggle_key=false;continue;}
-            if(mouse_captured() && event.type==SDL_MOUSEMOTION){mouse_dx=std::clamp(mouse_dx+event.motion.xrel,-32768,32767);mouse_dy=std::clamp(mouse_dy+event.motion.yrel,-32768,32767);continue;}
+            if(mouse_captured() && event.type==SDL_MOUSEMOTION){
+                if(mouse_iocs){mouse_target_x=std::clamp(event.motion.x,0,639);mouse_target_y=std::clamp(event.motion.y-24,0,399);}mouse_dx=std::clamp(mouse_dx+event.motion.xrel,-32768,32767);mouse_dy=std::clamp(mouse_dy+event.motion.yrel,-32768,32767);continue;}
             if(mouse_captured() && (event.type==SDL_MOUSEBUTTONDOWN || event.type==SDL_MOUSEBUTTONUP)){
                 const unsigned bit=event.button.button==SDL_BUTTON_LEFT?1:event.button.button==SDL_BUTTON_RIGHT?2:0;
                 if(event.type==SDL_MOUSEBUTTONDOWN)mouse_buttons|=bit;else mouse_buttons&=~bit;continue;
@@ -372,6 +430,7 @@ public:
                 }
                 SDL_free(event.drop.file);
                 next_frame = SDL_GetPerformanceCounter();
+        reset_execution_rate();
                 continue;
             }
             if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
@@ -415,7 +474,36 @@ public:
         const auto frequency = SDL_GetPerformanceFrequency();
         const auto period = !tape_fast_load && speed_percent ? frequency * frame_clocks * 100 / cpu_hz / speed_percent : 0;
         const auto now = SDL_GetPerformanceCounter();
+#ifdef __EMSCRIPTEN__
+        if (web_profile && profile_last_return && now >= profile_last_return) {
+            profile_core += now - profile_last_return;
+            ++profile_frames;
+        }
+#endif
+        if (execution_rate.frame(now, frequency, double(frame_clocks) / cpu_hz,
+                tape_fast_load ? 0 : speed_percent)) {
+            refresh_window_title();
+#ifdef __EMSCRIPTEN__
+            if (web_profile && profile_frames) {
+                const double scale = 1000.0 / frequency / profile_frames;
+                EM_ASM({Module.executionProfile?.($0,$1,$2);}, profile_core * scale, profile_render * scale, profile_yield * scale);
+                profile_core = profile_render = profile_yield = profile_frames = 0;
+            }
+#endif
+        }
         next_frame += period;
+#ifndef __EMSCRIPTEN__
+        // Input and guest clocks still advance on every guest frame.
+        if (!tape_fast_load && speed_percent == 0) {
+            if (now < fast_present_deadline) {
+                raster_y = raster_x = 0;
+                return 1;
+            }
+            fast_present_deadline = now + frequency / 60;
+        } else {
+            fast_present_deadline = 0;
+        }
+#endif
 #ifdef __EMSCRIPTEN__
         const bool fast = tape_fast_load || speed_percent == 0 || speed_percent > 100;
         // Catch up guest frames without repeatedly rendering and yielding
@@ -423,6 +511,7 @@ public:
         const bool overdue = now >= next_frame;
         if (overdue && (fast || now - next_frame >= period) && now < web_next_yield) {
             raster_y = raster_x = 0;
+            if (web_profile) profile_last_return = SDL_GetPerformanceCounter();
             return 1;
         }
 #endif
@@ -435,7 +524,13 @@ public:
         const auto delay = after_render < next_frame
             ? static_cast<Uint32>((next_frame - after_render) * 1000 / frequency) : 0;
         emscripten_sleep(delay);
-        web_next_yield = SDL_GetPerformanceCounter() + frequency / 100;
+        const auto after_yield = SDL_GetPerformanceCounter();
+        if (web_profile) {
+            profile_render += after_render - now;
+            profile_yield += after_yield - after_render;
+            profile_last_return = after_yield;
+        }
+        web_next_yield = after_yield + frequency / 100;
 #else
         if (now < next_frame) SDL_Delay(static_cast<Uint32>((next_frame - now) * 1000 / frequency));
 #endif
@@ -489,15 +584,40 @@ private:
     {
 #ifndef __EMSCRIPTEN__
         if (mode == displayed_machine_mode) return;
+        displayed_machine_mode = mode;
+        refresh_window_title();
+#else
+        (void)mode;
+#endif
+    }
+    void reset_execution_rate()
+    {
+        execution_rate.reset();
+#ifdef __EMSCRIPTEN__
+        profile_last_return = profile_core = profile_render = profile_yield = profile_frames = 0;
+#endif
+        refresh_window_title();
+    }
+    void refresh_window_title()
+    {
+#ifndef __EMSCRIPTEN__
+        if (!window || displayed_machine_mode > 2) return;
         constexpr std::array names{"MZ-2500", "MZ-2000", "MZ-80B"};
-        std::string title = std::string(names[mode]) + " SDL";
+        std::string title = std::string(names[displayed_machine_mode]) + " SDL";
 #ifdef MZ2500_CORE_VERSION
         title += " - Core v" MZ2500_CORE_VERSION;
 #endif
+        char timing[64];
+        const unsigned target = tape_fast_load ? 0 : speed_percent;
+        if (target) std::snprintf(timing, sizeof(timing), " | CPU %.0fMHz / x%.2g / ", z80_hz / 1000000.0, target / 100.0);
+        else std::snprintf(timing, sizeof(timing), " | CPU %.0fMHz / 最高速 / ", z80_hz / 1000000.0);
+        title += timing;
+        title += execution_rate.label(target);
         SDL_SetWindowTitle(window, title.c_str());
-        displayed_machine_mode = mode;
 #else
-        (void)mode;
+        EM_ASM({Module.executionRate?.($0, $1, $2);}, z80_hz,
+            tape_fast_load ? 0 : speed_percent,
+            execution_rate.available() ? execution_rate.multiplier() : -1.0);
 #endif
     }
 #ifndef __EMSCRIPTEN__
@@ -626,6 +746,8 @@ private:
         int new_disk_choice = 0;
         int joystick_player = -1;
         bool choosing_boot_mode = false;
+        bool choosing_clock = false;
+        constexpr std::array<unsigned, 6> cpu_clocks{4000000,6000000,8000000,12000000,16000000,24000000};
         bool choosing_sound = false;
 #ifdef __EMSCRIPTEN__
         constexpr bool volume_slider = false;
@@ -689,7 +811,7 @@ private:
                 choices = {"Mount HDD...", "Unmount", separator, "Write protect"};
                 checked[3] = hdd_write_protected[drive];
             }
-            else if (menu == SdlMenu::File) choices = {"Z80 6 MHz", "Z80 4 MHz",
+            else if (menu == SdlMenu::File) choices = {"CPU clock...", separator,
                 "Speed x0.5", "Speed x1", "Speed x2", "Speed x4", "Speed unlimited", "Disable M1 Wait",
                 separator, "Reset", "IPL Reset", separator, "Boot mode..."};
             else if (menu == SdlMenu::Ext) {
@@ -705,6 +827,8 @@ private:
             if (menu == SdlMenu::Option) {
                 choices[7]="Mouse capture (Ctrl+Enter)";
                 checked[7]=mouse_captured();
+                choices[8]="Mouse: IOCS coordinates";checked[8]=mouse_iocs;
+                choices[9]="Mouse: Relative movement";checked[9]=!mouse_iocs;
                 checked[2] = joysticks.enabled;
 #ifdef _WIN32
                 choices[serial_option] = serial_label;
@@ -714,7 +838,6 @@ private:
                 }
             }
             if (menu == SdlMenu::File) {
-                checked[z80_hz == 4000000 ? 1 : 0] = true;
                 const auto speed = std::find(speeds.begin(), speeds.end(), speed_percent);
                 if (speed != speeds.end()) checked[2 + (speed - speeds.begin())] = true;
                 checked[7] = disable_m1_wait;
@@ -754,6 +877,10 @@ private:
                 choices = {};
                 checked = {};
                 std::copy(state_labels.begin(), state_labels.end(), choices.begin());
+            } else if (choosing_clock) {
+                choices = {"CPU 4 MHz", "CPU 6 MHz", "CPU 8 MHz", "CPU 12 MHz", "CPU 16 MHz", "CPU 24 MHz"};
+                checked = {};
+                for (unsigned i=0;i<cpu_clocks.size();++i) checked[i]=z80_hz==cpu_clocks[i];
             } else if (choosing_boot_mode) {
                 choices = {"MZ-2500", "MZ-2000", "MZ-80B"};
                 checked = {};
@@ -1067,6 +1194,11 @@ private:
                     highlighted = 1;
                     continue;
                 }
+                if (key == SDL_SCANCODE_ESCAPE && choosing_clock) {
+                    choosing_clock = false;
+                    highlighted = 0;
+                    continue;
+                }
                 if (key == SDL_SCANCODE_ESCAPE && choosing_boot_mode) {
                     choosing_boot_mode = false;
                     highlighted = 12;
@@ -1104,6 +1236,7 @@ private:
                     if (next == SdlMenu::None || next == menu) break;
                     menu = next;
                     choosing_boot_mode = false;
+                    choosing_clock = false;
                     choosing_sound = false;
                     choosing_display = false;
 #ifdef _WIN32
@@ -1159,6 +1292,10 @@ private:
                     unsigned(choice), nullptr);
                 confirm_slot = unsigned(choice);
                 if (status.substr(0, 5) == "PICO " || status.substr(0, 4) == "FDD ") state_warning = status;
+            } else if (choosing_clock) {
+                z80_hz = cpu_clocks[choice];
+                choosing_clock = false;
+                highlighted = 0;
             } else if (choosing_boot_mode) {
                 status = apply_setting(SdlSetting::BootMode, unsigned(choice), nullptr);
 #ifndef __EMSCRIPTEN__
@@ -1242,7 +1379,7 @@ private:
                     status = {};
                     highlighted = -1;
                 } else if (choice == 7) disable_m1_wait = !disable_m1_wait;
-                else if (choice < 2) z80_hz = choice == 0 ? 6000000 : 4000000;
+                else if (choice == 0) { choosing_clock = true; highlighted = -1; }
                 else if (choice == 12) {
                     choosing_boot_mode = true;
                     highlighted = int(boot_mode);
@@ -1269,6 +1406,7 @@ private:
 #endif
                 } else status = apply_setting(tape_actions[choice], 0, nullptr);
             }
+            else if(menu==SdlMenu::Option && (choice==8||choice==9)){mouse_iocs=choice==8;}
             else if(menu==SdlMenu::Option && choice==7){set_mouse_capture(true);break;}
             else if (menu == SdlMenu::Option && choice == 1) {
                 choosing_sound = true;
@@ -1284,6 +1422,7 @@ private:
             }
         }
         next_frame = SDL_GetPerformanceCounter();
+        reset_execution_rate();
         SDL_Event focus{};
         focus.type = SDL_WINDOWEVENT;
         focus.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
@@ -1540,7 +1679,13 @@ private:
     SDL_AudioStream* audio_stream = nullptr;
     unsigned audio_bytes_per_second = 0;
     std::array<std::int16_t, 2048> audio_buffer{};
+#ifdef __EMSCRIPTEN__
+    bool web_profile = false;
+    Uint64 profile_last_return = 0, profile_core = 0, profile_render = 0, profile_yield = 0, profile_frames = 0;
+#endif
+    ExecutionRate execution_rate;
     Uint64 next_frame = 0;
+    Uint64 fast_present_deadline = 0;
 #ifdef __EMSCRIPTEN__
     Uint64 web_next_yield = 0;
 #endif
@@ -1549,6 +1694,7 @@ private:
     bool realtime_locked = false;
     unsigned compatibility_display = 0;
     bool mouse_capture=false,mouse_toggle_key=false;
+    int mouse_target_x=-1,mouse_target_y=-1;
     int mouse_dx=0,mouse_dy=0;unsigned mouse_buttons=0;
     bool menu_key_down = false;
     std::array<char, 80> menu_status{};

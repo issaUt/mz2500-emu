@@ -102,6 +102,9 @@ EM_JS(void, web_read_media_name, (unsigned slot, char* output, unsigned capacity
 });
 EM_JS(void, web_media_ejected, (unsigned slot), { Module.mediaEjected(slot); });
 EM_JS(int, web_boot_mode, (), { return Module.bootMode(); });
+EM_JS(unsigned, web_initial_clock, (), { return Module.initialCpuClock(); });
+EM_JS(unsigned, web_initial_speed, (), { return Module.initialExecutionSpeed(); });
+EM_JS(unsigned, web_timing_request, (), { return Module.takeTimingRequest(); });
 EM_JS(int, web_hdd_writable, (unsigned unit), { return Module.hddWritable(unit); });
 EM_JS(int, web_media_writable, (unsigned slot), { return Module.mediaWritable(slot) ? 1 : 0; });
 EM_JS(int, web_media_dirty, (unsigned slot), { return Module.markMediaDirty(slot) ? 1 : 0; });
@@ -778,10 +781,12 @@ int main(int argc, char** argv)
     unsigned compatibility_foreground = 7, compatibility_background = 0;
 #endif
     bool trace_compat_entry = false;
+    bool cpu_wait_pending = false;
     z80_t cpu{};
     auto pins = z80_init(&cpu);
     const auto reset_into_ram = [&] {
         initial_boot = false;
+        cpu_wait_pending = false;
         map = {0, 1, 2, 3, 4, 5, 6, 7};
         bank = 0;
         pins = z80_reset(&cpu);
@@ -805,6 +810,13 @@ int main(int argc, char** argv)
     constexpr unsigned no_pending_bus = 0x100;
     unsigned waiting_page = no_pending_bus;
     unsigned fixed_wait = 0;
+    unsigned wait_ticks_cache[3] = {};
+    const auto update_wait_ticks = [&] {
+        const auto clock = std::min(terminal.z80_clock(), BootAudio::cpu_hz);
+        wait_ticks_cache[1] = (BootAudio::cpu_hz + clock - 1) / clock;
+        wait_ticks_cache[2] = (2 * BootAudio::cpu_hz + clock - 1) / clock;
+    };
+    update_wait_ticks();
     bool wait_for_blank = false;
     std::uint64_t ready_tick = 0;
     const auto video_busy = [&](unsigned page, unsigned clock) {
@@ -964,6 +976,8 @@ int main(int argc, char** argv)
     std::array<std::uint64_t, 2> disk_hashes{};
 #endif
     state_action = [&](bool saving, unsigned slot, bool confirmed) -> const char* {
+        if (terminal.z80_clock() > BootAudio::cpu_hz || cpu_wait_pending)
+            return "Prototype: state save/load requires 4 or 6 MHz and a completed bus wait.";
         if (reset_requested || ram_reset_requested) return "Close menu to complete reset first.";
 #ifdef __EMSCRIPTEN__
         if (web_serial.connected()) return "Disconnect RS-232C before saving or loading a state.";
@@ -1163,7 +1177,16 @@ int main(int argc, char** argv)
 #ifdef MZ2500_SDL
         active_sio().mouse.selected=audio.mouse_selected();
         active_sio().advance(tick);
-        if(tick%6000==0){const auto input=terminal.take_mouse_input();if(terminal.mouse_captured())active_sio().mouse.move(input[0],input[1],unsigned(input[2]));else active_sio().mouse.release();}
+        if(tick%6000==0){
+            terminal.mouse_snapshot=IocsMouseSnapshot::read(ram,memory_mode<2);
+            if(terminal.synchronize_mouse_session())active_sio().mouse.release();
+            if(tick%102000==0)terminal.update_mouse_snapshot(terminal.mouse_snapshot);
+            active_sio().mouse.absolute_ready=[&]{return !terminal.mouse_iocs || (terminal.mouse_snapshot.valid && terminal.mouse_position_ready);};
+            active_sio().mouse.absolute_input=[&](int& x,int& y){
+                terminal.mouse_snapshot=IocsMouseSnapshot::read(ram,memory_mode<2);
+                return terminal.absolute_mouse_correction(x,y);
+            };
+            const auto input=terminal.take_mouse_input();if(terminal.mouse_captured())active_sio().mouse.move(input[0],input[1],unsigned(input[2]));else active_sio().mouse.release();}
 #endif
         const auto frame_clock = tick % frame_clocks;
 #if defined(MZ2500_SDL) && defined(_WIN32)
@@ -1283,7 +1306,24 @@ int main(int argc, char** argv)
 #endif
             const auto previous_speed = terminal.execution_speed();
             const auto previous_disable_m1_wait = terminal.disable_m1_wait;
+            const auto previous_mouse_iocs=terminal.mouse_iocs;
             const auto previous_clock = terminal.z80_clock();
+#ifdef __EMSCRIPTEN__
+            if (const auto request = web_timing_request()) {
+                const unsigned clock = (request & 255) * 1000000;
+                const unsigned speed = request >> 8;
+                const bool valid_clock = clock == 4000000 || clock == 6000000 || clock == 8000000 ||
+                    clock == 12000000 || clock == 16000000 || clock == 24000000;
+                const bool valid_speed = speed == 0 || speed == 50 || speed == 100 || speed == 200 || speed == 400;
+                if (valid_clock && valid_speed) {
+#ifdef MZ2500_SDL_PICO
+                    terminal.set_timing(clock, speed, pico.has_midi());
+#else
+                    terminal.set_timing(clock, speed, false);
+#endif
+                }
+            }
+#endif
             const auto previous_volume = terminal.sound_volume;
 #ifndef __EMSCRIPTEN__
             const auto previous_tape_volume = terminal.tape_volume;
@@ -1341,6 +1381,7 @@ int main(int argc, char** argv)
 #endif
             }
             if (previous_clock != terminal.z80_clock()) {
+                update_wait_ticks();
                 launch.clock = terminal.z80_clock();
                 preferences.set("clock", std::to_string(launch.clock));
             }
@@ -1348,6 +1389,7 @@ int main(int argc, char** argv)
                 launch.speed = terminal.execution_speed();
                 preferences.set("speed", std::to_string(launch.speed));
             }
+            if(previous_mouse_iocs!=terminal.mouse_iocs)preferences.set("mouse_coordinates",terminal.mouse_iocs?"iocs":"relative");
             if (previous_disable_m1_wait != terminal.disable_m1_wait)
                 preferences.set("disable_m1_wait", terminal.disable_m1_wait ? "1" : "0");
             if (launch.joystick_enabled != terminal.joystick_enabled()) {
@@ -1404,21 +1446,37 @@ int main(int argc, char** argv)
         if (pit.advance(tick)) interrupts.pit_tick();
         if (audio.timer_due(tick)) audio.advance(tick);
 #ifdef MZ2500_SDL
+        // One reference tick always advances peripherals by 1/6 MHz.
+        // Turbo CPU slots never accumulate while the video bus is stalled.
+        const auto reference_cpu_clock = terminal.z80_clock();
+        unsigned cpu_slots = 1;
+        if (reference_cpu_clock > BootAudio::cpu_hz) {
+            cpu_phase += reference_cpu_clock;
+            cpu_slots = cpu_phase / BootAudio::cpu_hz;
+            cpu_phase %= BootAudio::cpu_hz;
+        }
+        for (unsigned cpu_slot = 0; cpu_slot < cpu_slots; ++cpu_slot) {
         if (waiting_page != no_pending_bus) {
+            if (cpu_wait_pending) {
+                cpu_wait_pending = false;
+            } else {
             if (wait_for_blank) {
-                if (video_busy(waiting_page, frame_clock)) continue;
+                if (video_busy(waiting_page, frame_clock)) break;
                 wait_for_blank = false;
                 ready_tick = tick + fixed_wait;
             }
-            if (tick < ready_tick) continue;
+            if (tick < ready_tick) break;
+            }
             waiting_page = no_pending_bus;
         } else
 #endif
         {
 #ifdef MZ2500_SDL
-            cpu_phase += terminal.z80_clock();
-            if (cpu_phase < BootAudio::cpu_hz) continue;
-            cpu_phase -= BootAudio::cpu_hz;
+            if (reference_cpu_clock <= BootAudio::cpu_hz) {
+                cpu_phase += reference_cpu_clock;
+                if (cpu_phase < BootAudio::cpu_hz) continue;
+                cpu_phase -= BootAudio::cpu_hz;
+            }
 #endif
             bool irq_pending = interrupts.pending();
 #if defined(MZ2500_SDL) && !defined(_WIN32) && !defined(__EMSCRIPTEN__)
@@ -1493,16 +1551,23 @@ int main(int argc, char** argv)
                 const auto page = compatibility_page ? compatibility_page : map[address >> 13];
                 const bool video_access = (page >= 0x20 && page <= 0x33) || page == 0x38 || page == 0x39;
                 // At 6 MHz, M1 has a fixed wait even when fetching from RAM or IPL ROM.
-                const bool opcode_wait = !terminal.disable_m1_wait && (pins & Z80_M1) && terminal.z80_clock() == 6000000;
+                const bool opcode_wait = !terminal.disable_m1_wait && (pins & Z80_M1) && terminal.z80_clock() >= 6000000;
                 if (video_access || opcode_wait) {
                     // Keep the bus request pending. The access is performed once,
                     // while device clocks continue through contention and fixed waits.
                     waiting_page = page;
+                    if (!video_access && reference_cpu_clock > BootAudio::cpu_hz) {
+                        // A RAM/ROM M1 wait consumes one CPU slot, not one reference tick.
+                        cpu_wait_pending = true;
+                        continue;
+                    }
                     fixed_wait = pins & Z80_M1 ? 1 : (page == 0x39 || (page >= 0x30 && page <= 0x33) ? 2 : 1);
-                    fixed_wait = (fixed_wait * BootAudio::cpu_hz + terminal.z80_clock() - 1) / terminal.z80_clock();
+                    // The rounded WAIT values are refreshed when the clock setting changes.
+
+                    fixed_wait = wait_ticks_cache[fixed_wait];
                     wait_for_blank = video_access && video_busy(page, frame_clock);
                     ready_tick = tick + fixed_wait;
-                    continue;
+                    break;
                 }
             }
 #endif
@@ -1540,7 +1605,10 @@ int main(int argc, char** argv)
             const unsigned offset = address & 8191;
             const auto compatibility_page = compatibility_vram_page(address);
             const bool compat_text = compatibility_page == 0x38;
-            if (compat_text || (page == 0x38 && offset < text.size())) {
+            // Ordinary RAM reads do not need the video/ROM dispatch chain.
+            if (compatibility_page == 0 && page < 32 && (pins & Z80_RD)) {
+                Z80_SET_DATA(pins, ram[page * 8192 + offset]);
+            } else if (compat_text || (page == 0x38 && offset < text.size())) {
                 const auto text_offset = compat_text ? address & 0xfff : offset;
                 if (pins & Z80_RD) {
                     Z80_SET_DATA(pins, text[text_offset]);
@@ -1889,6 +1957,9 @@ int main(int argc, char** argv)
                 if (accesses[write][port] <= 12) print_map(map);
             }
         }
+#ifdef MZ2500_SDL
+        } // CPU slots; peripheral clocks are advanced only by the outer loop.
+#endif
     }
     std::printf("clock limit reached at PC=%04X\n", instruction);
     if (continue_boot) save_text();
@@ -2044,9 +2115,14 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "Boot mode override: %s\n", names[launch.boot_mode]);
     }
 #endif
-    launch.clock = preferences.get("clock") == "4000000" ? 4000000 : 6000000;
+    for (const unsigned clock : {4000000u, 6000000u, 8000000u, 12000000u, 16000000u, 24000000u})
+        if (preferences.get("clock") == std::to_string(clock)) launch.clock = clock;
     for (const unsigned speed : {0u, 50u, 100u, 200u, 400u})
         if (preferences.get("speed") == std::to_string(speed)) launch.speed = speed;
+#ifdef __EMSCRIPTEN__
+    launch.clock = web_initial_clock();
+    launch.speed = web_initial_speed();
+#endif
     launch.joystick_enabled = preferences.get("joystick") != "0";
     for (unsigned player = 0; player < launch.joystick_devices.size(); ++player)
         launch.joystick_devices[player] = preferences.get("joy" + std::to_string(player + 1), "auto");
@@ -2110,6 +2186,10 @@ int main(int argc, char** argv)
     terminal.hdd_write_protected = launch.hdd_readonly;
     terminal.fdd_write_protected = launch.fdd_readonly;
     terminal.disable_m1_wait = preferences.get("disable_m1_wait") == "1";
+    terminal.mouse_iocs=preferences.get("mouse_coordinates")!="relative";
+#ifdef __EMSCRIPTEN__
+    terminal.mouse_iocs=EM_ASM_INT({return Module.mouseCoordinatePreference?.()==='relative'?0:1;})!=0;
+#endif
     const auto read_volume = [&](const char* key) {
         const auto saved = preferences.get(key);
         unsigned level = 0;

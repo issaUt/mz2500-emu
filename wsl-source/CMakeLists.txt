@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(MZ2500Experiment VERSION 0.1.2 LANGUAGES CXX)
+project(MZ2500Experiment VERSION 0.1.3 LANGUAGES CXX)
 
 if(EMSCRIPTEN)
     add_link_options("-sSTACK_SIZE=8388608")
