@@ -1339,6 +1339,10 @@
         stateComplete(result, warnings) {
             setTimeout(() => completeState(result, warnings), 0);
         },
+        locateFile(path,prefix){
+            const hash=document.querySelector('meta[name="mz2500-wasm-sha256"]')?.content;
+            return prefix+path+(hash&&path.endsWith('.wasm')?'?v='+hash:'');
+        },
         canvas: screen,
         mouseCaptured,
         mouseInputGeneration(){return mouseInputGeneration;},
