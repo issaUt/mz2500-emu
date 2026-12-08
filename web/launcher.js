@@ -373,7 +373,15 @@
     const dockViewport = window.matchMedia("(max-width: 560px) and (orientation: portrait)");
     const tabletViewport = window.matchMedia("(min-width: 600px) and (min-height: 600px)");
     const coarsePointer = window.matchMedia("(any-pointer: coarse)");
-    const tabletEligible = () => tabletViewport.matches && (navigator.maxTouchPoints > 0 || coarsePointer.matches);
+    let tabletLayoutEnabled=false;
+    try{tabletLayoutEnabled=localStorage.getItem("tablet-layout")==="on";}catch{}
+    const tabletLayoutToggle=document.querySelector("#tablet-layout-toggle");
+    const tabletEligible = () => tabletViewport.matches && tabletLayoutEnabled;
+    tabletLayoutToggle.addEventListener("change",()=>{
+        tabletLayoutEnabled=tabletLayoutToggle.checked;
+        try{localStorage.setItem("tablet-layout",tabletLayoutEnabled?"on":"off");}catch{}
+        updatePadPlacement();
+    });
     const canDock = () => dockViewport.matches || tabletEligible();
     const inputDock = document.createElement("div");
     inputDock.className = "input-dock";
@@ -501,6 +509,8 @@
     const mobilePadToolbar = document.createElement("div");
     mobilePadToolbar.className = "mobile-pad-toolbar";
     function updatePadPlacement() {
+        document.querySelector("#tablet-layout-control").hidden=!tabletViewport.matches;
+        tabletLayoutToggle.checked=tabletLayoutEnabled;
         document.body.classList.toggle("tablet-eligible", tabletEligible());
         if (dockViewport.matches) {
             mobilePadToolbar.append(padDockToggle, joyPort, highlightLabel);
