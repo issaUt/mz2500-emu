@@ -245,7 +245,12 @@ private:
             position+=count;remaining-=count;bytes_read+=count;
             data_register=read_id?address_bytes[position-1]:image[position-1];
             data_ready_tick+=count*period;status&=~4u;
-            if(!remaining && multi_read) {sector=(sector+1)&255;start_read();status&=~4u;}
+            if(!remaining && multi_read) {
+                sector=(sector+1)&255;
+                start_read();status&=~4u;
+                if ((status | 4u) == 0xef)
+                    seek_ready_tick = tick + BootAudio::cpu_hz * 5 / (high_density() ? 6 : 5);
+            }
         }
     }
     bool formatting() const { return (command >> 4) == 0x0f; }

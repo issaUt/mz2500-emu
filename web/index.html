@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="mz2500-wasm-sha256" content="d547fc0e0c36171130a7940fe8fd21df6cdf32e91142dfbacfd52714c2371759">
+  <meta name="mz2500-wasm-sha256" content="98d1c5d994f9052d999acf2c19bf7d0deda5eedfee84afbdfa2f507e1d7f5265">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MZ-2500 Web</title>
   <style>
@@ -18,6 +18,8 @@
     #tablet-layout-toggle:checked::before { transform:translateX(18px); }
     #tablet-layout-toggle:focus-visible { outline:2px solid #9cd8ff; outline-offset:3px; }
     h1 { font-size: 1.5rem; margin: 0 0 16px; }
+    body.phone-title-below h1 { font-size:.65rem; font-weight:normal; margin:5px 0 8px; gap:4px; }
+    body.phone-title-below h1 .web-version { font-size:1em; margin-inline-start:2px; }
     .web-version { margin-inline-start: .5em; color: #aab8c6; font-size: .65em; font-weight: 500; white-space: nowrap; }
     main { display: grid; grid-template-columns: minmax(0, 640px) minmax(245px, 1fr); gap: 20px; }
     canvas { display: block; width: 100%; height: auto; aspect-ratio: 640 / 448; background: #000; image-rendering: pixelated; }
@@ -28,6 +30,18 @@
     select { display: block; margin-top: 5px; font: inherit; }
     fieldset { border: 0; margin: 14px 0 0; padding: 0; min-width: 0; }
     legend { padding: 0; margin-bottom: 10px; }
+    #slash-panel { margin-top:14px; }
+    #slash-panel summary { cursor:pointer; }
+    #slash-summary { display:block; margin-top:4px; font-weight:normal; overflow-wrap:anywhere; }
+    #slash-panel select { max-width:100%; }
+    .slash-service { margin-top:14px; }
+    .slash-service-heading { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .slash-service-heading > span { margin-right:auto; }
+    .slash-service-heading button { padding:6px 8px; font-size:.8rem; }
+    .slash-access { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:8px 0 0; font-size:.8rem; }
+    .slash-access small { display:block; font-size:.75rem; }
+    .slash-access select { margin:0; margin-left:auto; font-size:.8rem; }
+    #slash-setup-help:empty { display:none; }
     #mount { margin-top: 0; }
     #running-boot-mode { font-weight: 600; }
     .mount-slot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
@@ -73,10 +87,10 @@
     .debug-controls { margin-top: 12px; gap: 6px; font-size: .875rem; }
     .work-tabs { gap: 6px; }
     .media-timing-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; max-width:100%; }
-    #execution-rate { flex:0 0 8.5em; width:8.5em; white-space:nowrap; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
-    #debug-status { flex: 0 0 9.5em; white-space: nowrap; }
+    #execution-rate { flex:1; min-width:0; white-space:nowrap; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
+    .run-readout { display:flex; flex:0 0 15.5em; gap:6px; white-space:nowrap; font-variant-numeric:tabular-nums; }
     .debug-controls > button { padding-inline: 10px; }
-    .work-tabs button { padding: 4px 7px; white-space: nowrap; }
+    .work-tabs button { padding: 4px 6px; white-space: nowrap; }
     .work-tabs button { background: #293747; color: #dde9f5; }
     .work-tabs button[aria-selected="true"] { background: #93cdf8; color: #142231; }
     .debug-panel { margin-top: 12px; }
@@ -305,6 +319,22 @@
     }
 
     body.tablet-eligible:not(.tablet-docked) .gamepad-controls { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+    .phone-numeric-controls { display:none; }
+    #keyboard .input-dock .dock-typing-area.phone-numeric-mode {
+      display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.8fr); gap:8px;
+      height:clamp(216px,34dvh,300px); font-size:1.15rem;
+    }
+    #keyboard .input-dock .phone-numeric-mode > .keyboard-block:not(.numeric-block) { display:none; }
+    #keyboard .input-dock .phone-numeric-mode > .phone-numeric-controls {
+      display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(4,minmax(0,1fr)); gap:6px;
+    }
+    #keyboard .input-dock .phone-numeric-mode > .phone-numeric-controls .pad-key { width:auto; min-width:0; font-size:.9rem; }
+    #keyboard .input-dock .phone-numeric-controls .space-key { grid-column:1/-1; }
+    #keyboard .input-dock .dock-typing-area.numeric-mode.phone-numeric-mode > .numeric-block {
+      position:static; inset:auto; width:100%; max-width:none; justify-self:stretch; height:100%; margin:0; font-size:1.2rem; grid-template-rows:repeat(6,minmax(0,1fr));
+    }
+    #keyboard .input-dock:has(.phone-numeric-mode) .dock-cursor-row { display:none; }
+    #keyboard .input-dock:has(.phone-numeric-mode) #keyboard-flick-toggle { display:none; }
     .dock-typing-area { position:relative; min-width:0; font-size:clamp(.65rem,2.7vw,.85rem); }
     body.tablet-docked .dock-typing-area { font-size:clamp(.85rem,1.7vw,1.2rem); }
     #keyboard .input-dock .dock-typing-area > .numeric-block { display:none; }
@@ -318,6 +348,22 @@
     #keyboard .input-dock .dock-cursor-row { min-height:32px; }
     body.tablet-docked #keyboard .input-dock .dock-cursor-row { min-height:40px; }
 
+    body.controls-docked .touch-mouse-tools { display:none; }
+    body.controls-docked #mouse-capture { display:none; }
+    #keyboard-flick-toggle, .keyboard-flick-inline { display:none; }
+    body.touch-keyboard #keyboard-flick-toggle { display:inline-block; }
+    body.controls-docked .keyboard-flick-inline { display:none; }
+    .keyboard, .gamepad, .gamepad-buttons, .input-dock, .touch-mouse-tools, .key-flick-preview,
+    .keyboard button, .pad-key, .key-flick-preview span, #pad-dock-toggle, .keyboard-flick-inline {
+      -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; -webkit-user-drag:none;
+    }
+    .key-flick-preview { position:fixed; z-index:10000; display:grid; grid-template-columns:repeat(3,48px); grid-template-rows:repeat(3,40px); gap:4px; padding:5px; border:1px solid #9bcffa; border-radius:10px; background:#151f2ef2; box-shadow:0 3px 15px #0009; pointer-events:none; user-select:none; }
+    .key-flick-preview[hidden] { display:none; }
+    .key-flick-preview span { display:grid; place-items:center; border-radius:5px; background:#354357; color:#fff; font:20px system-ui; overflow:hidden; }
+    .key-flick-preview span:empty { background:transparent; }
+    .key-flick-preview [data-selected] { background:#9ce6a8; color:#101a22; }
+    .flick-up { grid-area:1/2; } .flick-left { grid-area:2/1; } .flick-center { grid-area:2/2; } .flick-right { grid-area:2/3; } .flick-down { grid-area:3/2; }
+    .pad-key[data-flicking] { outline:2px solid #9ce6a8; }
     .touch-mouse-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
     .touch-mouse-tools button, .dock-mouse-panel button { min-height:40px; padding:6px 12px; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
     .touch-mouse-tools button[data-pressed], .dock-mouse-panel button[data-pressed] { background:#9ce6a8; }
@@ -331,10 +377,28 @@
     .input-dock-switch .dock-mouse-panel { flex-wrap:nowrap; gap:6px; }
     .input-dock-switch .dock-mouse-panel button { min-width:64px; min-height:32px; padding:4px 8px; font-size:.75rem; }
     body.tablet-docked .input-dock-switch .dock-mouse-panel button { min-height:40px; font-size:.85rem; }
+
+    .workspace-tabs {display:grid;grid-template-columns:repeat(var(--workspace-tab-count,2),minmax(0,1fr));gap:6px;margin:0 0 12px;}
+    .workspace-tabs button {min-height:32px;padding:5px 8px;font:inherit;font-size:.8rem;line-height:1.25;border:1px solid #3a4858;border-radius:6px;background:#263747;color:#e9eff5;cursor:pointer;}
+    .workspace-tabs button[aria-selected=true] {background:#90caf9;color:#10232c;border-color:#90caf9;}
+    .workspace-tabs button:focus-visible {outline:2px solid #b3e0ff;outline-offset:2px;}
+    .workspace-panel[hidden] {display:none!important;}
+    .workspace-frame {display:block;width:100%;height:650px;border:0;}
+    .workspace-message {padding:24px;background:#202732;border:1px solid #3a4858;border-radius:8px;}
+    .workspace-message h2 {font-size:1.25rem;margin-top:0;}
+    .workspace-tool-active .key-flick-preview {display:none!important;}
+    @media(max-width:600px){.workspace-tabs {gap:5px;margin-bottom:12px;}.workspace-tabs button {font-size:.68rem;padding:4px 3px;}}
   </style>
 </head>
 <body>
-  <h1>MZ-2500 Web <small class="web-version">Web v0.1.4 <span id="core-version" hidden></span></small> <label id="tablet-layout-control" class="layout-switch"><span>通常</span><input id="tablet-layout-toggle" type="checkbox" role="switch" aria-label="タブレット表示"><span>タブレット</span></label></h1>
+
+  <nav class="workspace-tabs" role="tablist" aria-label="機能の切り替え">
+    <button id="workspace-tab-emulator" type="button" role="tab" aria-controls="workspace-emulator" aria-selected="true" data-workspace="emulator">エミュレータ</button>
+    <button id="workspace-tab-disk" type="button" role="tab" aria-controls="workspace-disk" aria-selected="false" tabindex="-1" data-workspace="disk">slash運用ディスク作成</button>
+  </nav>
+  <section id="workspace-emulator" class="workspace-panel" role="tabpanel" aria-labelledby="workspace-tab-emulator">
+
+  <h1>MZ-2500 Web <small class="web-version">Web v0.1.5 <span id="core-version" hidden></span></small> <label id="tablet-layout-control" class="layout-switch"><span>通常</span><input id="tablet-layout-toggle" type="checkbox" role="switch" aria-label="タブレット表示"><span>タブレット</span></label></h1>
   <main>
     <div class="emulator-screen">
       <canvas id="canvas" width="640" height="448" tabindex="0" aria-label="MZ-2500の画面"></canvas>
@@ -361,13 +425,17 @@
           <option value="50">×0.5</option><option value="100" selected>×1</option>
           <option value="200">×2</option><option value="400">×4</option><option value="0">最高速</option>
         </select></label>
+        <label>フレームスキップ <select id="frame-skip">
+          <option value="0">Auto</option><option value="1">1/1</option>
+          <option value="2">1/2</option><option value="3">1/3</option><option value="4">1/4</option>
+        </select></label>
       </div>
       </div>
       <div class="debug-controls" aria-label="実行制御">
         <button id="debug-run" type="button" disabled>停止</button>
         <button id="debug-step" type="button" disabled>1命令実行</button>
-        <output id="debug-status" aria-live="polite">未起動</output>
-        <output id="execution-rate">達成率 --</output>
+        <div class="run-readout"><output id="debug-status" aria-live="polite">未起動</output>
+        <output id="execution-rate">達成率 --</output></div>
         <div class="work-tabs" role="tablist" aria-label="エミュレータの操作">
           <button id="tab-controls" type="button" role="tab" aria-selected="true" aria-controls="panel-controls">操作</button>
           <button id="tab-debugger" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="panel-debugger">デバッガ</button>
@@ -390,6 +458,7 @@
         <div class="rom-row"><span id="kanji-state" class="rom-state"></span><span class="required-name">漢字ROM<small>必須</small></span><button id="kanji-choose" type="button" aria-label="漢字ROMを参照">参照</button><input id="kanji" type="file" accept=".rom,.bin" hidden></div>
         <div class="rom-row"><span id="dict-state" class="rom-state"></span><span>辞書ROM（任意）</span><button id="dict-choose" type="button" aria-label="辞書ROMを参照">参照</button><input id="dict" type="file" accept=".rom,.bin" hidden></div>
         <div class="rom-row"><span id="boot-sasi-state" class="rom-state"></span><span>SASI ROM（任意）</span><span><button id="boot-sasi-clear" type="button" aria-label="SASI ROMを解除" disabled>解除</button> <button id="boot-sasi-choose" type="button" aria-label="HDD用SASI ROMを参照">参照</button></span><input id="boot-sasi" type="file" accept=".rom,.bin" hidden></div>
+        <p class="boot-help"><a href="#disk" data-workspace-link="disk">slash運用ディスクを作成</a></p>
         <div class="boot-media">
           <div class="rom-row"><span id="disk-state" class="rom-state"></span><span>FD1（任意）</span><span><button id="disk-clear" type="button" aria-label="FD1を解除" disabled>解除</button> <button id="disk-choose" type="button" aria-label="FD1のD88を参照">参照</button></span><input id="disk" type="file" accept=".d88" hidden></div>
           <div class="rom-row"><span id="disk2-state" class="rom-state"></span><span>FD2（任意）</span><span><button id="disk2-clear" type="button" aria-label="FD2を解除" disabled>解除</button> <button id="disk2-choose" type="button" aria-label="FD2のD88を参照">参照</button></span><input id="disk2" type="file" accept=".d88" hidden></div>
@@ -474,6 +543,19 @@
           <output id="state-status" class="boot-help" aria-live="polite"></output>
         </fieldset>
       </fieldset>
+      <details id="slash-panel">
+        <summary>slash向け拡張 <small id="slash-summary" aria-live="polite">共有：未接続 / MIDI：未接続</small></summary>
+        <div class="slash-service">
+          <div class="slash-service-heading"><span>共有フォルダ</span><button id="pico-folder" type="button">フォルダ選択</button><button id="pico-folder-clear" type="button" disabled>解除</button></div>
+          <label class="slash-access" for="pico-folder-mode"><span>アクセス設定<small>（要ブラウザ側許可）</small></span><select id="pico-folder-mode"><option value="read">読み取り専用</option><option value="readwrite">読み書き</option></select></label>
+          <output id="pico-folder-status" class="boot-help" aria-live="polite" hidden></output>
+        </div>
+        <div class="slash-service">
+          <div class="slash-service-heading"><span>MIDI</span><button id="pico-midi" type="button">MIDI許可</button><button id="pico-midi-clear" type="button" disabled>解除</button></div>
+          <output id="pico-midi-status" class="boot-help" aria-live="polite" hidden></output>
+        </div>
+        <p id="slash-setup-help" class="boot-help"></p>
+      </details>
       <p id="status" role="status">実行環境を読み込み中です。</p>
     </form>
   </main>
@@ -524,10 +606,16 @@
       </div>
     </div>
   </div>
-  <script defer src="emm-fs.js?v=c1c35fc952ce17f851ea3cb34de3d16f520af9150d9c688c662e78217e9f35fa"></script>
+  </section>
+  <section id="workspace-disk" class="workspace-panel" role="tabpanel" aria-labelledby="workspace-tab-disk" hidden>
+    <iframe id="slash-install-frame" class="workspace-frame" title="slash運用ディスク作成" data-src="slash-install.html?embedded=1&amp;v=abb58ed237c8092f7999b196ba80f6ca0f463aa877bbfffcddc097f6e0f67642"></iframe>
+  </section>
+  <script defer src="emm-fs.js?v=c2920383fe9a9dd83ab16c8c6260e85fbba964be8937c95208f182d43e4f742f"></script>
   <script defer src="media-storage.js?v=b410f273bb5d84e2bd4928ab44c9846a0328c96c870775654a82b6e41d951215"></script>
   <script defer src="serial.js?v=181a03583681184dc203badabce0f148c3fc7b99eecdcd81319d5e9518130b83"></script>
-  <script defer src="launcher.js?v=d19fbfd28cf71f95738471ffe7c2feeb2e111a8d6bd93288f45bdcc815e79311"></script>
-  <script defer src="mz2500_sdl.js?v=371ba8d1a02e08ce74e89388edda6bc99e713d04e5e39f4783b9d93ab2b4e457"></script>
+  <script defer src="pico.js?v=1121a0ccbef80efc270b100cb5c06f52c8da8d7eb1f55a78b2be195a8ddcc268"></script>
+  <script defer src="launcher.js?v=72faa6df558610bc694fb323414aa98287d93306f96b04988ac423f26f47650f"></script>
+  <script defer src="mz2500_sdl.js?v=3ae0162118581215cd4dc219979d0623bf2cbc231fbd720a600b4b683dd859a0"></script>
+  <script defer src="workspace.js?v=2fe1ef570e25008d11f56cc4813c8297ac07435f833b5b4ee29b15910eac29d2"></script>
 </body>
 </html>

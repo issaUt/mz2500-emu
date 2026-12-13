@@ -348,6 +348,10 @@ int main(int argc, char** argv)
 #else
     terminal.set_timing(launch.boot_mode ? 4000000 : launch.clock, launch.speed, false);
 #endif
+#ifndef __EMSCRIPTEN__
+    for (unsigned i = 1; i <= 4; ++i)
+        if (preferences.get("frame_skip") == std::to_string(i)) terminal.set_frame_skip(i);
+#endif
     unsigned break_reads = 0;
     BootSasi sasi;
 #ifdef __EMSCRIPTEN__
@@ -396,6 +400,9 @@ int main(int argc, char** argv)
         const auto default_sasi = std::filesystem::u8path(argv[1]).parent_path() / "SASI.ROM";
         if (std::filesystem::is_regular_file(default_sasi)) sasi_path = default_sasi;
     }
+#ifndef __EMSCRIPTEN__
+    terminal.hdd_paths = {};
+#endif
     if (!sasi_path.empty()) {
         sasi_rom = load(sasi_path);
         if (sasi_rom.size() != 32768) {
@@ -406,6 +413,10 @@ int main(int argc, char** argv)
                 !sasi.open(launch.hdd[unit], !launch.hdd_readonly[unit], unit)) {
                 return sdl_startup_error("Cannot open the 256-byte-sector HDD image.\n" + launch.hdd[unit].u8string());
             }
+#ifndef __EMSCRIPTEN__
+            if (!launch.hdd[unit].empty())
+                terminal.hdd_paths[unit] = std::filesystem::absolute(launch.hdd[unit]);
+#endif
         }
     }
     unsigned sasi_rom_page = 0;
@@ -440,7 +451,7 @@ int main(int argc, char** argv)
 #ifdef __EMSCRIPTEN__
         update_web_floppy_name(drive);
 #else
-        terminal.floppy_names[drive] = launch.floppy[drive].filename().u8string();
+        terminal.set_floppy_path(drive, launch.floppy[drive]);
 #endif
         if (launch.floppy[drive].empty()) continue;
         images[drive] = load(launch.floppy[drive]);
@@ -499,7 +510,11 @@ int main(int argc, char** argv)
         if (!web_media_flush(drive + 1)) return false;
 #endif
         launch.floppy[drive] = new_path;
+#ifdef __EMSCRIPTEN__
         terminal.floppy_names[drive] = new_path.filename().u8string();
+#else
+        terminal.set_floppy_path(drive, new_path);
+#endif
         images[drive].swap(replacement);
         drives[drive].media_changed();
         drives[drive].set_write_protected(protect);
@@ -667,13 +682,29 @@ int main(int argc, char** argv)
             if (!web_media_flush(drive + 5)) return "HDD save failed; disk retained.";
 #endif
             launch.hdd[drive] = path;
+#ifndef __EMSCRIPTEN__
+            terminal.hdd_paths[drive] = std::filesystem::absolute(path);
+#endif
             preferences.set("hd" + std::to_string(drive + 1), std::filesystem::absolute(path).u8string());
         } else if (action == SdlSetting::EjectHardDisk) {
-#ifdef __EMSCRIPTEN__
             if (drive >= launch.hdd.size() || sasi.busy()) return "HDD is busy; wait for I/O to finish.";
+#ifdef __EMSCRIPTEN__
             if (!web_media_flush(drive + 5)) return "HDD save failed; disk retained.";
+#else
+            // Release the host file now, before clearing the path or staging IPL.
+            const auto result = sasi.unmount(drive);
+            if (result == BootSasi::UnmountResult::close_error) {
+                if (!sasi.open(launch.hdd[drive], !launch.hdd_readonly[drive], drive))
+                    return "HDD close failed. Cannot reopen; check file and remount.";
+                return "HDD close failed. Disk reopened; verify data.";
+            }
+            if (result != BootSasi::UnmountResult::ok)
+                return "HDD I/O error. Unmount canceled; verify disk.";
 #endif
             launch.hdd[drive].clear();
+#ifndef __EMSCRIPTEN__
+            terminal.hdd_paths[drive].clear();
+#endif
             preferences.set("hd" + std::to_string(drive + 1), "");
 #ifdef __EMSCRIPTEN__
             web_media_ejected(drive + 5);
@@ -692,6 +723,9 @@ int main(int argc, char** argv)
 #endif
         }
         reset_requested = true;
+#ifndef __EMSCRIPTEN__
+        if (action == SdlSetting::EjectHardDisk) return "HDD unmounted. Close menu for IPL reset.";
+#endif
         return "IPL reset staged. Close menu to reset.";
     };
     BootAudio audio(true, true);
@@ -1304,6 +1338,11 @@ int main(int argc, char** argv)
                 web_state_complete(result, warnings.empty() ? nullptr : warnings.c_str());
             }
 #endif
+#ifdef __EMSCRIPTEN__
+            terminal.set_frame_skip(EM_ASM_INT({ return Module.frameSkip ? Module.frameSkip() : 0; }));
+#else
+            const auto previous_skip = terminal.frame_skip();
+#endif
             const auto previous_speed = terminal.execution_speed();
             const auto previous_disable_m1_wait = terminal.disable_m1_wait;
             const auto previous_mouse_iocs=terminal.mouse_iocs;
@@ -1385,6 +1424,10 @@ int main(int argc, char** argv)
                 launch.clock = terminal.z80_clock();
                 preferences.set("clock", std::to_string(launch.clock));
             }
+#ifndef __EMSCRIPTEN__
+            if (previous_skip != terminal.frame_skip())
+                preferences.set("frame_skip", std::to_string(terminal.frame_skip()));
+#endif
             if (previous_speed != terminal.execution_speed()) {
                 launch.speed = terminal.execution_speed();
                 preferences.set("speed", std::to_string(launch.speed));

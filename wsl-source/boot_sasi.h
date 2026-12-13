@@ -38,6 +38,33 @@ public:
 
     bool busy() const { return phase != idle; }
 
+    enum class UnmountResult { ok, busy, io_error, close_error };
+
+    UnmountResult unmount(unsigned unit)
+    {
+        if (unit >= drives.size() || busy()) return UnmountResult::busy;
+        auto& drive = drives[unit];
+        auto& file = drive.image;
+        if (file.is_open()) {
+            if (drive.writable) {
+                file.flush();
+                if (!file) return UnmountResult::io_error;
+            } else {
+                // A previous read error is not a close failure.
+                file.clear();
+            }
+            file.close();
+            if (file.fail()) {
+                // close can report failure even after releasing the handle.
+                if (!file.is_open()) drive = Drive{};
+                return UnmountResult::close_error;
+            }
+        }
+        drive = Drive{};
+        active_units &= ~(1u << unit);
+        return UnmountResult::ok;
+    }
+
     unsigned read(unsigned port)
     {
         if (port == 0xa5) return phase;

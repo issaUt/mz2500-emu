@@ -44,6 +44,15 @@ int main(int argc,char**argv){
  // Verify-mode read-multiple advances without consuming the data register.
  begin(f,0x90,1);unsigned verify_ready=1000;while(verify_ready<200000&&(f.read(0xd8,verify_ready)&3)!=0)verify_ready+=6;check(verify_ready<200000);
  const auto verify_tick=verify_ready+260*192;check((f.read(0xda,verify_tick)^255)==2);check((f.read(0xd8,verify_tick)&4)==0);f.write(0xd8,0x2f,verify_tick);
+ // Unconsumed final sector must still perform the next-ID search, not report RNF immediately.
+ begin(f,0x90,2);
+ const auto missing_tick=1000+6400*6+256*192+192;
+ check((f.read(0xd8,missing_tick)&1)==0); // Busy while searching for absent sector 3.
+ check((f.read(0xd8,missing_tick+6000000+100)&0x10)==0); // Search eventually fails with RNF.
+ begin(f,0x90,2);
+ check((f.read(0xd8,missing_tick)&1)==0);
+ f.write(0xd8,0x2f,missing_tick+100); // Guest can terminate the search normally.
+ check((f.read(0xd8,missing_tick+200)&0x11)==0x11); // Not busy, no RNF.
  // Partial sector is never published, including force interrupt.
  begin(f,0xa0,1);data(f,0x44,100);f.write(0xd8,0x2f,50000);check(commits==1&&b[0x2c0]==0x33);
  // Persistence failure reports write fault and leaves in-memory and on-disk bytes unchanged.

@@ -89,6 +89,17 @@
     if (document.body.hasAttribute("data-legacy-core")) {
         for (const option of cpuClock.options) option.disabled = Number(option.value) > 6000000;
     }
+    const frameSkip = document.querySelector("#frame-skip");
+    try {
+        const saved = localStorage.getItem("frame-skip");
+        if (saved && /^[0-4]$/.test(saved)) frameSkip.value = saved;
+    } catch {}
+    let divisor = Number(frameSkip.value);
+    frameSkip.addEventListener("change", () => {
+        divisor = Number(frameSkip.value);
+        try { localStorage.setItem("frame-skip", frameSkip.value); } catch {}
+        if (running && !paused) executionRate.textContent = "計測中";
+    });
     let timingRequest = 0;
     for (const [element, key] of [[cpuClock,"cpu-clock"],[executionSpeed,"execution-speed"]]) {
         try {
@@ -405,6 +416,25 @@
     }
     const dockTypingArea = document.createElement("div");
     dockTypingArea.className = "dock-typing-area";
+    const phoneNumericControls = document.createElement("div");
+    phoneNumericControls.className = "phone-numeric-controls";
+    dockTypingArea.append(phoneNumericControls);
+    function syncPhoneNumeric() {
+        const active = dockViewport.matches && dockNumeric && dockMode === "keyboard";
+        dockTypingArea.classList.toggle("phone-numeric-mode", active);
+        for (const code of ["Pause", "Backspace", "ShiftLeft", "ControlLeft", "KeyX", "KeyY", "Space"]) {
+            const key = dockKeyboard.querySelector(`[data-code="${code}"]`);
+            if (!key) continue;
+            if (active) {
+                if (!key.phoneNumericHome) { key.phoneNumericHome = document.createComment(code + " home"); key.before(key.phoneNumericHome); }
+                phoneNumericControls.append(key);
+            } else if (key.phoneNumericHome?.parentNode) {
+                key.phoneNumericHome.after(key);
+                key.phoneNumericHome.remove();
+                key.phoneNumericHome = null;
+            }
+        }
+    }
     const numericHome = document.createComment("numeric keyboard home");
     let dockNumeric = false;
     const dockNumericToggle = document.createElement("button");
@@ -421,6 +451,10 @@
     dockCursorRow.hidden = true;
     const dockCursorKeys = [];
     inputDock.append(dockSwitch, dockCursorRow);
+    inputDock.addEventListener("click", event => {
+        if (running && event.target instanceof Element && event.target.closest("button"))
+            screen.focus({ preventScroll:true });
+    });
     dockKeyboard.append(inputDock);
     const dockMouseToggle=document.createElement("button");dockMouseToggle.type="button";dockMouseToggle.id="dock-mouse-toggle";
     dockMouseToggle.addEventListener("click",()=>setTouchMouse(!touchMouse));
@@ -449,6 +483,7 @@
         }
         dockMode = mode;
         inputDock.hidden = mode === "off";
+        document.body.classList.toggle("controls-docked", mode !== "off");
         if (mode === "pad") inputDock.append(padButtons);
         if (mode === "keyboard") {
             dockTypingArea.append(mainKeyboard);
@@ -482,10 +517,11 @@
         dockNumericToggle.setAttribute("aria-pressed", String(dockNumeric));
         for (const key of dockTypingArea.querySelectorAll(".dock-masked-key")) key.classList.remove("dock-masked-key");
         placeDockCursors();
+        syncPhoneNumeric();
         if (dockNumeric) requestAnimationFrame(updateNumericMask);
     }
     function updateNumericMask() {
-        if (!dockNumeric || dockMode !== "keyboard") return;
+        if (!dockNumeric || dockMode !== "keyboard" || dockTypingArea.classList.contains("phone-numeric-mode")) return;
         const main = dockTypingArea.querySelector(".keyboard-block:not(.numeric-block)");
         const box = main.getBoundingClientRect();
         const space = main.querySelector(".space-key").getBoundingClientRect();
@@ -499,7 +535,8 @@
     padDockToggle.removeAttribute("aria-pressed");
     padDockToggle.addEventListener("click", () => {
         setInputDock("pad");
-        dockModes.get("pad").focus({ preventScroll: true });
+        if (running) screen.focus({ preventScroll:true });
+        else dockModes.get("pad").focus({ preventScroll:true });
     });
     const joyReadStatus = document.querySelector("#joy-read-status");
     const joyTrace = document.querySelector("#joy-trace");
@@ -509,15 +546,23 @@
     const mobilePadToolbar = document.createElement("div");
     mobilePadToolbar.className = "mobile-pad-toolbar";
     function updatePadPlacement() {
+        const phoneTitle = dockViewport.matches && supportsTouch();
+        document.body.classList.toggle("phone-title-below", phoneTitle);
+        const heading = document.querySelector("h1");
+        if (phoneTitle) screen.after(heading);
+        else document.querySelector("main").before(heading);
         document.querySelector("#tablet-layout-control").hidden=!tabletViewport.matches;
         tabletLayoutToggle.checked=tabletLayoutEnabled;
         document.body.classList.toggle("tablet-eligible", tabletEligible());
         if (dockViewport.matches) {
-            mobilePadToolbar.append(padDockToggle, joyPort, highlightLabel);
+            touchMouseToggle.hidden = true;
+            touchMouseTools.append(padDockToggle);
+            mobilePadToolbar.append(joyPort, highlightLabel);
             mobilePadSettings.append(mobilePadToolbar, joyReadStatus);
             if (dockMode !== "pad") dockKeyboard.prepend(padButtons);
             dockKeyboard.prepend(mobilePadSettings);
         } else {
+            touchMouseToggle.hidden = false;
             if (!tabletEligible()) setInputDock("off");
             if (joyPort.parentElement !== dockSwitch || dockMode === "off") gamepad.prepend(joyPort);
             gamepad.before(padDockToggle,touchMouseTools);
@@ -526,6 +571,7 @@
             mobilePadSettings.remove();
         }
         updateTabletDockLayout();
+        syncPhoneNumeric();
         if (dockNumeric) requestAnimationFrame(updateNumericMask);
     }
     function updateTabletDockLayout() {
@@ -609,6 +655,9 @@
     joyPort.addEventListener("change", showJoyReads);
     window.addEventListener("blur", clearPad);
     const keyboard = document.querySelector("#keyboard");
+    document.addEventListener("contextmenu", event => {
+        if (event.target instanceof Element && event.target.closest(".pad-key, .input-dock button, .touch-mouse-tools button")) event.preventDefault();
+    });
     const keyboardRows = [
         [[["Backquote", "Lang5", "F13"], "アルゴ"], ...Array.from({ length: 5 }, (_, i) => [`F${i + 1}`, `F${i + 1}`]), [], ...Array.from({ length: 5 }, (_, i) => [`F${i + 6}`, `F${i + 6}`]), [["F11", "Help"], "HELP"], [], ["F12", "COPY"], [["Pause", "End", "F14", "Cancel"], "BREAK"]],
         [["Escape", "ESC", "wide-key"], ...Array.from("1234567890", key => [`Digit${key}`, key]), ["Minus", "−"], ["Equal", "^"], ["IntlYen", "¥"], ["Backspace", "⇦"]],
@@ -630,7 +679,128 @@
     const pressedKeytops = new Map();
     const keyTransitions = [];
     const sampledKeys = new Set();
+    // IOCS must see both edges of Kana, even for a single-frame tap.
+    let kanaHoldFrames = 0;
     const guestWebKeys = new Set();
+    let flickEnabled = dockViewport.matches;
+    let flickInput = null;
+    const flickPreview = document.createElement("div");
+    flickPreview.className = "key-flick-preview";
+    flickPreview.hidden = true;
+    flickPreview.setAttribute("aria-hidden", "true");
+    document.body.append(flickPreview);
+    const flickToggle = document.createElement("button");
+    flickToggle.type = "button";
+    flickToggle.id = "keyboard-flick-toggle";
+    flickToggle.textContent = flickEnabled ? "フリック ON" : "フリック OFF";
+    flickToggle.setAttribute("aria-pressed", String(flickEnabled));
+    flickToggle.title = "キーに触れ、上下左右へ滑らせて近隣キーを選択。離すと入力します。";
+    flickToggle.addEventListener("click", () => {
+        cancelFlick();
+        flickEnabled = !flickEnabled;
+        flickToggle.textContent = flickEnabled ? "フリック ON" : "フリック OFF";
+        flickToggle.setAttribute("aria-pressed", String(flickEnabled));
+    });
+    dockSwitch.insertBefore(flickToggle, dockNumericToggle);
+    document.body.classList.toggle("touch-keyboard", supportsTouch());
+    const inlineFlickToggle = document.createElement("button");
+    inlineFlickToggle.type = "button";
+    inlineFlickToggle.className = "keyboard-flick-inline";
+    inlineFlickToggle.textContent = flickToggle.textContent;
+    inlineFlickToggle.setAttribute("aria-pressed", String(flickEnabled));
+    inlineFlickToggle.addEventListener("click", () => flickToggle.click());
+    flickToggle.addEventListener("click", () => {
+        inlineFlickToggle.textContent = flickToggle.textContent;
+        inlineFlickToggle.setAttribute("aria-pressed", String(flickEnabled));
+    });
+    dockKeyboard.after(inlineFlickToggle);
+    function cancelFlick() {
+        const current = flickInput;
+        flickInput = null;
+        flickPreview.hidden = true;
+        if (current) {
+            current.key.removeAttribute("data-flicking");
+            try { current.key.releasePointerCapture(current.id); } catch {}
+        }
+    }
+    function startFlick(key, event) {
+        if (flickInput) return;
+        const box = key.getBoundingClientRect();
+        const x = box.x + box.width / 2, y = box.y + box.height / 2;
+        const options = { center:key };
+        const scores = {};
+        for (const item of key.closest(".keyboard-block").querySelectorAll("button")) {
+            if (item === key || modifierCode(item) || item.closest(".function-row")) continue;
+            const rect = item.getBoundingClientRect();
+            if (!rect.width || !rect.height || getComputedStyle(item).visibility === "hidden") continue;
+            const dx = rect.x + rect.width / 2 - x, dy = rect.y + rect.height / 2 - y;
+            const direction = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+            const score = Math.hypot(dx, dy);
+            if (scores[direction] === undefined || score < scores[direction]) { scores[direction] = score; options[direction] = item; }
+        }
+        flickInput = { key, id:event.pointerId, x:event.clientX, y:event.clientY, options, selected:"center" };
+        key.setAttribute("data-flicking", "");
+        key.setPointerCapture(event.pointerId);
+        flickPreview.replaceChildren();
+        for (const direction of ["up", "left", "center", "right", "down"]) {
+            const cell = document.createElement("span");
+            cell.dataset.direction = direction;
+            const item = options[direction];
+            cell.textContent = item ? (item.innerText.trim() || item.getAttribute("aria-label")) : "";
+            cell.className = "flick-" + direction;
+            cell.toggleAttribute("data-selected", direction === "center");
+            flickPreview.append(cell);
+        }
+        flickPreview.style.left = `${Math.max(8, Math.min(innerWidth - 166, event.clientX - 75))}px`;
+        flickPreview.style.top = `${Math.max(8, Math.min(innerHeight - 146, event.clientY - 156))}px`;
+        flickPreview.hidden = false;
+    }
+    function moveFlick(event) {
+        if (!flickInput || event.pointerId !== flickInput.id) return;
+        event.preventDefault();
+        const dx = event.clientX - flickInput.x, dy = event.clientY - flickInput.y;
+        const direction = Math.hypot(dx,dy) < 18 ? "center" : Math.abs(dx) > Math.abs(dy)
+            ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+        flickInput.selected = flickInput.options[direction] ? direction : "center";
+        for (const cell of flickPreview.children) cell.toggleAttribute("data-selected", cell.dataset.direction === flickInput.selected);
+    }
+    function finishFlick(event) {
+        if (!flickInput || event.pointerId !== flickInput.id) return;
+        moveFlick(event);
+        const key = flickInput.options[flickInput.selected];
+        cancelFlick();
+        const scan = scancodes[key.codes[0]];
+        keyTransitions.push(scan, -scan);
+    }
+    const latchedModifiers = new Set();
+    const phoneModifiers = () => coarsePointer.matches && Math.min(innerWidth, innerHeight) <= 560;
+    const modifierCode = key => key.codes.some(code => code.startsWith("Shift")) ? "ShiftLeft"
+        : key.codes.includes("ControlLeft") ? "ControlLeft" : null;
+    function toggleModifier(key) {
+        const code = modifierCode(key);
+        const down = !latchedModifiers.has(code);
+        if (down) latchedModifiers.add(code); else latchedModifiers.delete(code);
+        keyTransitions.push((down ? 1 : -1) * scancodes[code]);
+        for (const item of new Set(keyboardKeys.values())) showKeytop(item);
+        refreshShiftLabels();
+    }
+    const shiftedLabels = {
+        Digit1:"!", Digit2:'"', Digit3:"#", Digit4:"$", Digit5:"%", Digit6:"&",
+        Digit7:"'", Digit8:"(", Digit9:")", Minus:"=", Equal:"~", IntlYen:"|",
+        BracketLeft:"`", BracketRight:"{", Semicolon:"+", Quote:"*", Backslash:"}",
+        Comma:"<", Period:">", Slash:"?", Numpad0:"A", Numpad1:"B", Numpad2:"C",
+        Numpad3:"D", Numpad4:"E", Numpad5:"F", Delete:"INST", Home:"CLR",
+    };
+    function refreshShiftLabels() {
+        const shifted = latchedModifiers.has("ShiftLeft") || physicalKeys.has("ShiftLeft") || physicalKeys.has("ShiftRight")
+            || [...pressedKeytops.values()].some(key => key.codes.some(code => code.startsWith("Shift")));
+        for (const key of new Set(keyboardKeys.values())) {
+            const code = key.codes[0];
+            const label = shiftedLabels[code] ?? (/^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase() : undefined);
+            if (label === undefined) continue;
+            if (shifted) key.textContent = label; else key.innerHTML = key.normalMarkup;
+        }
+    }
     function releaseKeyPointer(pointerId) {
         const key = pressedKeytops.get(pointerId);
         if (!key) return;
@@ -638,15 +808,20 @@
         if (![...pressedKeytops.values()].includes(key)) keyTransitions.push(-scancodes[key.codes[0]]);
         try { if (key.hasPointerCapture(pointerId)) key.releasePointerCapture(pointerId); } catch {}
         showKeytop(key);
+        refreshShiftLabels();
     }
     function releaseAllInput() {
+        cancelFlick();
         const releases = new Set([...guestWebKeys, ...keyTransitions.map(Math.abs)]);
         for (const key of pressedKeytops.values()) releases.add(scancodes[key.codes[0]]);
+        for (const code of latchedModifiers) releases.add(scancodes[code]);
+        latchedModifiers.clear();
         const captures = [...pressedKeytops];
-        pressedKeytops.clear(); physicalKeys.clear(); keyTransitions.length = 0; sampledKeys.clear();
+        pressedKeytops.clear(); physicalKeys.clear(); keyTransitions.length = 0; kanaHoldFrames = 0; sampledKeys.clear();
         for (const scan of releases) keyTransitions.push(-scan);
         for (const [id,key] of captures) try { if (key.hasPointerCapture(id)) key.releasePointerCapture(id); } catch {}
         for (const key of new Set(keyboardKeys.values())) showKeytop(key);
+        refreshShiftLabels();
         clearPad();
     }
     document.addEventListener("pointerup", e => {releaseKeyPointer(e.pointerId);heldPadKeys.delete(e.pointerId);showPad();}, true);
@@ -654,6 +829,10 @@
     document.addEventListener("touchcancel", releaseAllInput, {passive:true});
     document.addEventListener("visibilitychange", () => {if(document.hidden)releaseAllInput();});
     window.addEventListener("pagehide", releaseAllInput);
+    document.addEventListener("workspaceviewchange", event => {
+        if(event.detail.view!=="emulator"){releaseAllInput();setMouseCapture(false);}
+        else if(running)screen.focus({preventScroll:true});
+    });
     window.addEventListener("orientationchange", releaseAllInput);
     // SDL scancodes use USB HID positions. JIS keys use SDL's international codes.
     const scancodes = {
@@ -673,7 +852,8 @@
     for (let i = 1; i <= 9; i++) scancodes[`Numpad${i}`] = 88 + i;
     function showKeytop(key) {
         key.toggleAttribute("data-pressed", ((mobileHighlight.matches || highlightKeyboard.checked) && key.codes.some(code => physicalKeys.has(code)))
-            || [...pressedKeytops.values()].includes(key));
+            || [...pressedKeytops.values()].includes(key) || latchedModifiers.has(modifierCode(key)));
+        if (modifierCode(key)) key.setAttribute("aria-pressed", String(key.hasAttribute("data-pressed")));
     }
     for (const rows of [keyboardRows, numericRows]) {
       const block = document.createElement("div");
@@ -720,23 +900,41 @@
                 key.append(ship);
             }
             key.codes = [code].flat();
+            key.normalMarkup = key.innerHTML;
+            key.dataset.code = key.codes[0];
             const scan = scancodes[key.codes[0]];
             key.addEventListener("pointerdown", event => {
                 if (!running || event.button !== 0) return;
                 event.preventDefault();
                 screen.focus();
+                if (phoneModifiers() && event.pointerType !== "mouse" && modifierCode(key)) {
+                    toggleModifier(key);
+                    return;
+                }
+                if (flickEnabled && dockMode === "keyboard" && event.pointerType === "touch" && !modifierCode(key)
+                    && key.closest(".keyboard-block:not(.numeric-block)") && !key.closest(".function-row")) {
+                    startFlick(key, event);
+                    return;
+                }
                 key.setPointerCapture(event.pointerId);
                 if (![...pressedKeytops.values()].includes(key)) keyTransitions.push(scan);
                 pressedKeytops.set(event.pointerId, key);
                 showKeytop(key);
+                refreshShiftLabels();
             });
-            key.addEventListener("lostpointercapture", event => releaseKeyPointer(event.pointerId));
+            if (rows === keyboardRows) {
+                key.addEventListener("pointermove", moveFlick);
+                key.addEventListener("pointerup", finishFlick);
+                key.addEventListener("pointercancel", event => { if (flickInput?.id === event.pointerId) cancelFlick(); });
+            }
+            key.addEventListener("lostpointercapture", event => { if (rows === keyboardRows && flickInput?.id === event.pointerId) cancelFlick(); releaseKeyPointer(event.pointerId); });
             key.addEventListener("pointerup", event => releaseKeyPointer(event.pointerId));
             key.addEventListener("pointercancel", event => releaseKeyPointer(event.pointerId));
             key.addEventListener("click", event => {
                 if (!running || event.detail !== 0) return;
                 screen.focus();
-                keyTransitions.push(scan, -scan);
+                if (phoneModifiers() && modifierCode(key)) toggleModifier(key);
+                else keyTransitions.push(scan, -scan);
             });
             row.append(key);
             for (const alias of key.codes) keyboardKeys.set(alias, key);
@@ -767,21 +965,57 @@
         for (const key of new Set(keyboardKeys.values())) showKeytop(key);
         showPad();
     });
+    // JIS IMEs may translate Kana to a mode key or deliver only keyup.
+    const kanaNames = new Set(["KanaMode", "Lang3", "Lang4", "Hiragana", "Katakana", "HiraganaKatakana"]);
+    let kanaDown = false;
+    let lastKanaDown = -Infinity;
+    let kanaHighlightTimer;
+    screen.addEventListener("blur", () => { kanaDown = false; });
+    for (const type of ["keydown", "keyup"]) {
+        window.addEventListener(type, event => {
+            if (!running || event.target !== screen) return;
+            const legacyKana = (!event.code || event.code === "Unidentified") &&
+                [0x15, 0xf1, 0xf2].includes(event.keyCode);
+            if (!kanaNames.has(event.code) && !kanaNames.has(event.key) && !legacyKana) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            // Some JIS hosts report every press as repeat without a keyup.
+            // Compare adjacent events so a continuous repeat burst stays suppressed.
+            const down = type === "keydown";
+            const send = down ? !kanaDown || !event.repeat || event.timeStamp - lastKanaDown >= 200 : !kanaDown;
+            if (down) lastKanaDown = event.timeStamp;
+            kanaDown = down;
+            if (!send) return;
+            keyTransitions.push(scancodes.KanaMode, -scancodes.KanaMode);
+            const key = keyboardKeys.get("KanaMode");
+            physicalKeys.add("KanaMode");
+            showKeytop(key);
+            clearTimeout(kanaHighlightTimer);
+            kanaHighlightTimer = setTimeout(() => {
+                physicalKeys.delete("KanaMode");
+                showKeytop(key);
+            }, 150);
+        }, true);
+    }
     screen.addEventListener("keydown", event => {
         physicalKeys.add(event.code);
         const key = keyboardKeys.get(event.code);
         if (key) showKeytop(key);
+        refreshShiftLabels();
     });
     window.addEventListener("keyup", event => {
         physicalKeys.delete(event.code);
         const key = keyboardKeys.get(event.code);
         if (key) showKeytop(key);
+        refreshShiftLabels();
     });
     screen.addEventListener("blur", () => {
         physicalKeys.clear();
         for (const key of keyboardKeys.values()) showKeytop(key);
+        refreshShiftLabels();
     });
     window.addEventListener("blur", releaseAllInput);
+    window.addEventListener("resize", () => { if (!phoneModifiers() && latchedModifiers.size) releaseAllInput(); });
     const hddRomRequired = document.querySelector("#hdd-rom-required");
     const media = [
         { id: "ipl", label: "IPL ROM", path: "/IPL.ROM", valid: size => size === 32768 },
@@ -1141,6 +1375,7 @@
     }));
 
     window.Module = {
+        pico: window.webPico,
         syncEmm(bytes, phase) {
             if (phase === 1 && sharedMounted) bytes.set(sharedEmm);
             if (phase === 2 && sharedMounted) sharedEmm = bytes.slice();
@@ -1184,13 +1419,14 @@
         initialCpuClock() { timingRequest = 0; return Number(cpuClock.value); },
         initialExecutionSpeed: () => Number(executionSpeed.value),
         takeTimingRequest() { const request = timingRequest; timingRequest = 0; return request; },
-        executionRate(clock, speed, measured) {
+        frameSkip() { return divisor; },
+        executionRate(clock, speed, measured, fps) {
             if (!timingRequest) {
                 cpuClock.value = String(clock);
                 executionSpeed.value = String(speed);
             }
             executionRate.textContent = paused ? "一時停止" : measured < 0 ? "計測中"
-                : speed ? `達成率 ${Math.round(measured * 10000 / speed)}%` : `実測 ×${measured.toFixed(2)}`;
+                : (speed ? `達成率 ${Math.round(measured * 10000 / speed)}%` : `実測 ×${measured.toFixed(2)}`) + (fps >= 0 ? ` / ${fps.toFixed(1)} FPS` : "");
         },
         setBootMode,
         showMachineMode,
@@ -1300,7 +1536,7 @@
             hasSasi = false;
             guestPads = guestJoyReads = 0;
             clearPad();
-            keyTransitions.length = 0;
+            keyTransitions.length = 0; kanaHoldFrames = 0;
             sampledKeys.clear();
             running = false;
             if (emmRequest) {
@@ -1317,6 +1553,7 @@
             for (const item of debugScreens) item.canvas.clearRect(0, 0, 640, 400);
             mount.disabled = false;
             mount.hidden = joyReadStatus.hidden = true;
+            window.webPico.lockSetup(false);
             document.querySelector("#boot-files").hidden = false;
             updateStart();
             start.focus();
@@ -1402,12 +1639,15 @@
         keyboardInput() {
             const next = keyTransitions[0];
             // A fast tap must remain down for at least one emulator frame.
-            if (!next || sampledKeys.has(Math.abs(next))) {
+            if (!next || sampledKeys.has(Math.abs(next)) ||
+                (kanaHoldFrames && Math.abs(next) === scancodes.KanaMode)) {
+                if (kanaHoldFrames) --kanaHoldFrames;
                 sampledKeys.clear();
                 return 0;
             }
             sampledKeys.add(Math.abs(next));
             const transition = keyTransitions.shift();
+            if (Math.abs(transition) === scancodes.KanaMode) kanaHoldFrames = 4;
             if (transition > 0) guestWebKeys.add(transition); else guestWebKeys.delete(-transition);
             return transition;
         },
@@ -1545,7 +1785,8 @@
 
     setup.addEventListener("submit", event => {
         event.preventDefault();
-        if (start.disabled) return;
+        if (start.disabled || !window.webPico.ready()) return;
+        window.webPico.lockSetup(true);
         running = true;
         debugCommand = 0;
         const startupFailed = error => {

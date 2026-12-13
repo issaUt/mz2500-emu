@@ -6,18 +6,21 @@
 // Guest time divided by host time; independent of the selected CPU clock.
 class ExecutionRate {
 public:
-    void reset() { started = valid = false; guest_seconds = 0; }
+    void presented() { ++drawn; }
+    double fps() const { return valid ? display_fps : -1; }
+    void reset() { started = valid = false; guest_seconds = 0; drawn = 0; }
     bool frame(std::uint64_t now, std::uint64_t frequency, double seconds, unsigned speed)
     {
         if (!started || speed != target || now < epoch) {
-            started = true; valid = false; epoch = now; target = speed; guest_seconds = 0;
+            started = true; valid = false; epoch = now; target = speed; guest_seconds = 0; drawn = 0;
             return false;
         }
         guest_seconds += seconds;
         const auto elapsed = now - epoch;
         if (!frequency || elapsed < frequency) return false;
+        display_fps = drawn * double(frequency) / double(elapsed);
         measured = guest_seconds * double(frequency) / double(elapsed);
-        valid = true; epoch = now; guest_seconds = 0;
+        valid = true; epoch = now; guest_seconds = 0; drawn = 0;
         return true;
     }
     double multiplier() const { return measured; }
@@ -33,6 +36,8 @@ public:
     }
 private:
     bool started = false, valid = false;
+    double display_fps = 0;
+    unsigned drawn = 0;
     unsigned target = 100;
     std::uint64_t epoch = 0;
     double guest_seconds = 0, measured = 0;

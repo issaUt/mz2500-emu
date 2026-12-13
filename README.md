@@ -14,7 +14,7 @@ ho-oginoさんの開発されている SLANGクロスコンパイラと シャ�
 
 今後は、SLANGやBASIC-M25向けのコンパイラ、MMLコンパイラ、画像変換などのツールから、生成したデータをエミュレータで試すまでの手順をつなげていく予定です。
 
-## Core v0.1.3 / Web v0.1.4
+## Core v0.1.4 / Web v0.1.5
 
 | 版 | 配布内容 |
 | --- | --- |
@@ -30,11 +30,11 @@ Web版開発のきっかけをくださったho-oginoさん、実機の挙動を
 
 ## ライセンス
 
-独自のエミュレータ実装と共用PICO実装は [MITライセンス](LICENSE) です。版ごとの同梱ライブラリと字形には、各配布物の第三者ライセンス告知が適用されます。 [依存物の告知](manual/THIRD-PARTY.md)
+独自のエミュレータ実装、共用PICO実装、Web版のディスク作成機能に使用するmzd88は [MITライセンス](LICENSE) です。版ごとの同梱ライブラリと字形には、各配布物の第三者ライセンス告知が適用されます。 [依存物の告知](manual/THIRD-PARTY.md)
 
 ## 公開リンク
 
 - [Web版を開く](https://issaut.github.io/mz2500-emu/web/)
-- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.3)
+- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.4)
 - [WSL向けSDL版ソース](wsl-source/)
 - [変更履歴](ChangeLog.md)

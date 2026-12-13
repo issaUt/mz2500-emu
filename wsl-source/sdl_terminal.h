@@ -324,6 +324,13 @@ public:
         realtime_locked = midi;
         reset_execution_rate();
     }
+    unsigned frame_skip() const { return frame_divisor; }
+    void set_frame_skip(unsigned value)
+    {
+        if (value > 4 || frame_divisor == value) return;
+        frame_divisor = value;
+        reset_execution_rate();
+    }
     unsigned z80_clock() const { return z80_hz; }
     unsigned execution_speed() const { return speed_percent; }
     bool emm_expansion = false;
@@ -335,7 +342,16 @@ public:
     bool host_enabled = false, midi_enabled = false;
     std::array<bool, 2> hdd_write_protected{true, true};
     std::array<bool, 4> fdd_write_protected{true,true,true,true};
+#ifdef __EMSCRIPTEN__
     std::array<std::string, 4> floppy_names;
+#else
+    std::array<std::filesystem::path, 4> floppy_paths;
+    void set_floppy_path(unsigned drive, const std::filesystem::path& path)
+    {
+        floppy_paths[drive] = path.empty() ? path : std::filesystem::absolute(path);
+    }
+    std::array<std::filesystem::path, 2> hdd_paths;
+#endif
     void set_cmt_status(bool moving, const char* state, std::uint64_t position_ms, std::uint64_t duration_ms)
     {
         cmt_active = moving;
@@ -364,6 +380,7 @@ public:
     void raster_until(const RasterText& text, const GraphicsFrame& graphics,
         unsigned until_y, unsigned until_x, unsigned row_height)
     {
+        if (frame_phase) return;
         if (until_y < raster_y || (until_y == raster_y && until_x <= raster_x)) return;
         if (!raster_x && !until_x) {
             paint_rows(rgb.data(), text, graphics, raster_y, until_y);
@@ -492,9 +509,11 @@ public:
 #endif
         }
         next_frame += period;
+        // Count emulated frames, not CPU instructions or host event loops.
+        const bool draw = frame_phase == 0;
 #ifndef __EMSCRIPTEN__
         // Input and guest clocks still advance on every guest frame.
-        if (!tape_fast_load && speed_percent == 0) {
+        if (!frame_divisor && !tape_fast_load && speed_percent == 0) {
             if (now < fast_present_deadline) {
                 raster_y = raster_x = 0;
                 return 1;
@@ -509,20 +528,28 @@ public:
         // Catch up guest frames without repeatedly rendering and yielding
         // while the browser is behind. Audio advances on every guest frame.
         const bool overdue = now >= next_frame;
-        if (overdue && (fast || now - next_frame >= period) && now < web_next_yield) {
+        if (!frame_divisor && overdue && (fast || now - next_frame >= period) && now < web_next_yield) {
             raster_y = raster_x = 0;
             if (web_profile) profile_last_return = SDL_GetPerformanceCounter();
             return 1;
         }
 #endif
-        raster_until(text, graphics, text_height, 0, row_height);
+        if (draw) {
+            raster_until(text, graphics, text_height, 0, row_height);
+            if (!present_frame(rgb.data())) return -1;
+            execution_rate.presented();
+        }
         raster_y = raster_x = 0;
-        if (!present_frame(rgb.data())) return -1;
+        if (++frame_phase >= frame_divisor) frame_phase = 0;
 #ifdef __EMSCRIPTEN__
         // Rendering also consumes the frame's time budget.
         const auto after_render = SDL_GetPerformanceCounter();
         const auto delay = after_render < next_frame
             ? static_cast<Uint32>((next_frame - after_render) * 1000 / frequency) : 0;
+        if (!draw && !delay && after_render < web_next_yield) {
+            if (web_profile) profile_last_return = after_render;
+            return 1;
+        }
         emscripten_sleep(delay);
         const auto after_yield = SDL_GetPerformanceCounter();
         if (web_profile) {
@@ -593,6 +620,8 @@ private:
     void reset_execution_rate()
     {
         execution_rate.reset();
+        frame_phase = 0;
+        fast_present_deadline = 0;
 #ifdef __EMSCRIPTEN__
         profile_last_return = profile_core = profile_render = profile_yield = profile_frames = 0;
 #endif
@@ -613,11 +642,15 @@ private:
         else std::snprintf(timing, sizeof(timing), " | CPU %.0fMHz / 最高速 / ", z80_hz / 1000000.0);
         title += timing;
         title += execution_rate.label(target);
+        if (execution_rate.available()) {
+            std::snprintf(timing, sizeof(timing), " / %.1f FPS", execution_rate.fps());
+            title += timing;
+        } else title += " / -- FPS";
         SDL_SetWindowTitle(window, title.c_str());
 #else
-        EM_ASM({Module.executionRate?.($0, $1, $2);}, z80_hz,
+        EM_ASM({Module.executionRate?.($0, $1, $2, $3);}, z80_hz,
             tape_fast_load ? 0 : speed_percent,
-            execution_rate.available() ? execution_rate.multiplier() : -1.0);
+            execution_rate.available() ? execution_rate.multiplier() : -1.0, execution_rate.fps());
 #endif
     }
 #ifndef __EMSCRIPTEN__
@@ -711,6 +744,71 @@ private:
         if (!menu_points.empty()) SDL_RenderDrawPoints(renderer, menu_points.data(), int(menu_points.size()));
     }
 
+#ifndef __EMSCRIPTEN__
+    // Keep UTF-8 characters intact when splitting the path into menu rows.
+    static std::vector<std::string_view> path_rows(std::string_view path)
+    {
+        std::vector<std::string_view> rows;
+        std::size_t start = 0;
+        int width = 0;
+        for (std::size_t i = 0; i < path.size(); ++i) {
+            const auto c = static_cast<unsigned char>(path[i]);
+            if ((c & 0xc0) == 0x80) continue;
+            const int advance = c < 128 ? 8 : 16;
+            if (width + advance > int(text_width) - 24) {
+                const auto separator = path.find_last_of("/\\", i - 1);
+                if (separator != std::string_view::npos && separator >= start)
+                    i = separator + 1;
+                rows.push_back(path.substr(start, i - start));
+                start = i;
+                width = 0;
+                --i; // Recalculate the width at the new row start.
+                continue;
+            }
+            width += advance;
+        }
+        if (start < path.size()) rows.push_back(path.substr(start));
+        return rows;
+    }
+
+    void draw_disk_label(int x, int y, std::string_view text)
+    {
+#ifdef _WIN32
+        // The bundled menu font covers only a small subset of Japanese.
+        if (std::any_of(text.begin(), text.end(), [](unsigned char c) { return c >= 128; })) {
+            const auto wide = std::filesystem::u8path(text.begin(), text.end()).wstring();
+            const auto dc = CreateCompatibleDC(nullptr);
+            const auto face = CreateFontW(-16, 0, 0, 0, FW_NORMAL, 0, 0, 0, SHIFTJIS_CHARSET,
+                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, NONANTIALIASED_QUALITY, FIXED_PITCH, L"MS Gothic");
+            const auto bitmap = CreateBitmap(text_width, 16, 1, 1, nullptr);
+            if (dc && face && bitmap) {
+                const auto prev_font = SelectObject(dc, face);
+                const auto prev_bitmap = SelectObject(dc, bitmap);
+                SetTextColor(dc, RGB(255,255,255));
+                SetBkColor(dc, RGB(0,0,0));
+                PatBlt(dc, 0, 0, text_width, 16, BLACKNESS);
+                TextOutW(dc, 0, 0, wide.data(), int(wide.size()));
+                SelectObject(dc, prev_bitmap);
+                SelectObject(dc, prev_font);
+                std::array<unsigned char, text_width * 2> bits{};
+                GetBitmapBits(bitmap, LONG(bits.size()), bits.data());
+                menu_points.clear();
+                for (int i = 0; i < int(text_width) * 16; ++i)
+                    if (bits[i / 8] & (128 >> (i % 8)))
+                        menu_points.push_back({x + i % int(text_width), y + i / int(text_width)});
+                SDL_SetRenderDrawColor(renderer, 230, 240, 248, 255);
+                SDL_RenderDrawPoints(renderer, menu_points.data(), int(menu_points.size()));
+            }
+            if (dc) DeleteDC(dc);
+            if (bitmap) DeleteObject(bitmap);
+            if (face) DeleteObject(face);
+            if (dc && face && bitmap) return;
+        }
+#endif
+        draw_label(x, y, text);
+    }
+#endif
+
     void draw_menu_bar(SdlMenu active)
     {
         const SDL_Rect bar{0, 0, text_width, menu_height};
@@ -746,7 +844,7 @@ private:
         int new_disk_choice = 0;
         int joystick_player = -1;
         bool choosing_boot_mode = false;
-        bool choosing_clock = false;
+        bool choosing_clock = false, choosing_skip = false;
         constexpr std::array<unsigned, 6> cpu_clocks{4000000,6000000,8000000,12000000,16000000,24000000};
         bool choosing_sound = false;
 #ifdef __EMSCRIPTEN__
@@ -825,6 +923,9 @@ private:
                 "Joystick input",
                 "JOY1 device...", "JOY2 device..."};
             if (menu == SdlMenu::Option) {
+#ifndef __EMSCRIPTEN__
+                choices[0]="Frame Skip...";
+#endif
                 choices[7]="Mouse capture (Ctrl+Enter)";
                 checked[7]=mouse_captured();
                 choices[8]="Mouse: IOCS coordinates";checked[8]=mouse_iocs;
@@ -877,6 +978,10 @@ private:
                 choices = {};
                 checked = {};
                 std::copy(state_labels.begin(), state_labels.end(), choices.begin());
+            } else if (choosing_skip) {
+                choices = {"Auto", "1/1", "1/2", "1/3", "1/4"};
+                checked = {};
+                checked[frame_divisor] = true;
             } else if (choosing_clock) {
                 choices = {"CPU 4 MHz", "CPU 6 MHz", "CPU 8 MHz", "CPU 12 MHz", "CPU 16 MHz", "CPU 24 MHz"};
                 checked = {};
@@ -948,7 +1053,14 @@ private:
 #ifdef _WIN32
             if (choosing_serial) media_label = serial_label;
 #endif
+#ifdef __EMSCRIPTEN__
             if (fd) media_label = floppy_names[drive].empty() ? "Empty" : std::string_view(floppy_names[drive]);
+#else
+            const auto* disk = fd ? &floppy_paths[drive] : hd ? &hdd_paths[drive] : nullptr;
+            const auto disk_path = disk ? disk->u8string() : std::string{};
+            const auto disk_name = disk ? disk->filename().u8string() : std::string{};
+            if (disk) media_label = disk_name.empty() ? "Empty" : std::string_view(disk_name);
+#endif
             const int panel_width = int(std::clamp(media_label.size() * 8 + 28, std::size_t(232), std::size_t(text_width)));
             const int left = std::min(tab_edges[unsigned(menu) - 1], int(text_width) - panel_width);
             const SDL_Rect viewport{0, menu_height, text_width, text_height};
@@ -978,7 +1090,11 @@ private:
             }
             SDL_RenderSetClipRect(renderer, &panel);
             if (header_height) {
-                draw_label(left + 10, menu_height + 4, media_label);
+#ifndef __EMSCRIPTEN__
+                if (disk) draw_disk_label(left + 10, menu_height + 4, media_label);
+                else
+#endif
+                    draw_label(left + 10, menu_height + 4, media_label);
                 SDL_SetRenderDrawColor(renderer, 66, 83, 98, 255);
                 SDL_RenderDrawLine(renderer, left, first_row - 1, left + panel.w - 1, first_row - 1);
             }
@@ -1039,11 +1155,26 @@ private:
                 std::snprintf(menu_status.data(), menu_status.size(), "%s",
                     status.empty() ? "Esc closes menu" : status.data());
             }
-            const SDL_Rect footer{0, menu_height + int(text_height) - row_height * (entering_path ? 2 : 1), text_width,
-                row_height * (entering_path ? 2 : 1)};
+            int footer_rows = entering_path ? 2 : 1;
+#ifndef __EMSCRIPTEN__
+            const auto rows = path_rows(disk_path);
+            const bool show_status = rows.empty() || !status.empty() || entering_path;
+            const int page_size = std::max(1, (menu_height + int(text_height) - panel.y - panel.h) / row_height - 2);
+            const int pages = (int(rows.size()) + page_size - 1) / page_size;
+            const int first = pages > 1 ? int(SDL_GetTicks() / 4000 % pages) * page_size : 0;
+            const int visible = std::min(page_size, int(rows.size()) - first);
+            footer_rows += visible - int(!show_status);
+#endif
+            const SDL_Rect footer{0, menu_height + int(text_height) - row_height * footer_rows, text_width,
+                row_height * footer_rows};
             SDL_SetRenderDrawColor(renderer, 34, 45, 57, 255);
             SDL_RenderFillRect(renderer, &footer);
-            draw_label(12, footer.y + 4, menu_status.data());
+#ifndef __EMSCRIPTEN__
+            for (int i = 0; i < visible; ++i)
+                draw_disk_label(12, footer.y + (footer_rows - visible + i) * row_height + 4, rows[first + i]);
+            if (show_status)
+#endif
+                draw_label(12, footer.y + 4, menu_status.data());
             if (entering_path) draw_label(12, footer.y + row_height + 4, path);
             draw_status_bar();
             if (!state_confirmations.empty()) {
@@ -1070,6 +1201,11 @@ private:
             SDL_RenderPresent(renderer);
 
             SDL_Event event{};
+#ifndef __EMSCRIPTEN__
+            if (pages > 1) {
+                if (!SDL_WaitEventTimeout(&event, 250)) continue;
+            } else
+#endif
             if (!wait_event(event, true)) {
                 SDL_StopTextInput();
                 break;
@@ -1194,8 +1330,8 @@ private:
                     highlighted = 1;
                     continue;
                 }
-                if (key == SDL_SCANCODE_ESCAPE && choosing_clock) {
-                    choosing_clock = false;
+                if (key == SDL_SCANCODE_ESCAPE && (choosing_clock || choosing_skip)) {
+                    choosing_clock = choosing_skip = false;
                     highlighted = 0;
                     continue;
                 }
@@ -1236,7 +1372,7 @@ private:
                     if (next == SdlMenu::None || next == menu) break;
                     menu = next;
                     choosing_boot_mode = false;
-                    choosing_clock = false;
+                    choosing_clock = choosing_skip = false;
                     choosing_sound = false;
                     choosing_display = false;
 #ifdef _WIN32
@@ -1292,6 +1428,10 @@ private:
                     unsigned(choice), nullptr);
                 confirm_slot = unsigned(choice);
                 if (status.substr(0, 5) == "PICO " || status.substr(0, 4) == "FDD ") state_warning = status;
+            } else if (choosing_skip) {
+                set_frame_skip(unsigned(choice));
+                choosing_skip = false;
+                highlighted = 0;
             } else if (choosing_clock) {
                 z80_hz = cpu_clocks[choice];
                 choosing_clock = false;
@@ -1406,6 +1546,12 @@ private:
 #endif
                 } else status = apply_setting(tape_actions[choice], 0, nullptr);
             }
+#ifndef __EMSCRIPTEN__
+            else if (menu == SdlMenu::Option && choice == 0) {
+                choosing_skip = true;
+                highlighted = int(frame_divisor);
+            }
+#endif
             else if(menu==SdlMenu::Option && (choice==8||choice==9)){mouse_iocs=choice==8;}
             else if(menu==SdlMenu::Option && choice==7){set_mouse_capture(true);break;}
             else if (menu == SdlMenu::Option && choice == 1) {
@@ -1683,6 +1829,7 @@ private:
     bool web_profile = false;
     Uint64 profile_last_return = 0, profile_core = 0, profile_render = 0, profile_yield = 0, profile_frames = 0;
 #endif
+    unsigned frame_divisor = 0, frame_phase = 0;
     ExecutionRate execution_rate;
     Uint64 next_frame = 0;
     Uint64 fast_present_deadline = 0;

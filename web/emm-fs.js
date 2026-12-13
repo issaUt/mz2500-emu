@@ -104,10 +104,34 @@
         return bytes;
     }
 
-    function insert(bytes, name, data, load = 0, exec = 0) {
+    // Match slash's SLEX_NATIVE_ORIGIN (sdk/native/EXECUTABLE_FOOTER.INC).
+    // Invalid or unknown footers leave ordinary OBJ metadata unchanged.
+    function slashOrigin(data) {
+        if (data.length < 16 || data.length > 49152) return 0;
+        const at = data.length - 16;
+        const magic = String.fromCharCode(...data.subarray(at, at + 8));
+        const abi = data[at + 8], flags = data[at + 9];
+        if (magic === "slashAPP") {
+            if (abi !== 1 || (flags & 0xf9) !== 0 || word(data, at + 10) !== 0x4000 ||
+                word(data, at + 12) !== 0 || word(data, at + 14) !== 0) return 0;
+            return 0x4000;
+        }
+        if (magic !== "slashCMD" || (abi !== 6 && abi !== 7) || flags > 2 ||
+            data.length > (abi === 6 ? 8192 : 16384) ||
+            (abi === 7 && data.length > 8192 && flags === 1) ||
+            word(data, at + 10) !== 0xe000) return 0;
+        const work = word(data, at + 12), stack = word(data, at + 14);
+        if (work < 1 || work > 4096 || stack < 1 || stack > 992) return 0;
+        return 0x6000;
+    }
+
+    function insert(bytes, name, data, load, exec) {
         const match = /^(.+)\.(OBJ|BTX|BSD|BRD)$/i.exec(name);
         if (!match) throw new Error("拡張子は .OBJ、.BTX、.BSD、.BRD のいずれかを指定してください。");
         const mode = suffixes.indexOf(match[2].toUpperCase());
+        const origin = mode === 1 && (load === undefined || exec === undefined) ? slashOrigin(data) : 0;
+        load = load === undefined ? origin : load;
+        exec = exec === undefined ? origin : exec;
         const base = match[1];
         const encoded = encodeSjis(base);
         if (!encoded.length || encoded.length > 16 || /[\\/:*?"<>|\x00-\x1f]/.test(base))

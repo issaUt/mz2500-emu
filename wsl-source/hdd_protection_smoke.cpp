@@ -38,5 +38,23 @@ int main(int argc,char** argv) {
  write(s,0,0x77,true); // busy rejection retains old mode
  require(s.open(a,false,0));write(s,0,0x88,false);read(s,0,0x77);
  require(s.open(b,true,1));write(s,1,0x99,true);read(s,1,0x99);
+ using Result = BootSasi::UnmountResult;
+ command(s,0x0a,1);
+ require(s.unmount(1)==Result::busy);
+ for(unsigned i=0;i<256;++i) s.write(0xa4,0x55);
+ require(finish(s)==0);
+ require(s.unmount(1)==Result::ok);
+ // Windows denies rename while the fstream still holds the file open.
+ auto moved=root/"unmounted.HDD";
+ std::filesystem::rename(b,moved);
+ { std::ifstream in(moved,std::ios::binary); std::string bytes(512,0);
+   require(bool(in.read(bytes.data(),512)));
+   require(bytes==std::string(256,'U')+std::string(256,'B')); }
+ std::filesystem::rename(moved,b);
+ command(s,8,1);require(finish(s)==2);
+ read(s,0,0x77);
+ require(s.unmount(0)==Result::ok);
+ require(s.unmount(0)==Result::ok);
+ require(s.open(b,true,1));read(s,1,0x55);
  std::cout<<"PASS HDD protection: RO/RW, independent drives, invalid/missing reopen rollback, busy, re-protect\n";
 }
