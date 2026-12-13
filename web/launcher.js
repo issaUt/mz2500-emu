@@ -556,8 +556,7 @@
         document.body.classList.toggle("tablet-eligible", tabletEligible());
         if (dockViewport.matches) {
             touchMouseToggle.hidden = true;
-            touchMouseTools.append(padDockToggle);
-            mobilePadToolbar.append(joyPort, highlightLabel);
+            mobilePadToolbar.append(padDockToggle, joyPort, highlightLabel);
             mobilePadSettings.append(mobilePadToolbar, joyReadStatus);
             if (dockMode !== "pad") dockKeyboard.prepend(padButtons);
             dockKeyboard.prepend(mobilePadSettings);
