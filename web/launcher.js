@@ -768,10 +768,14 @@
     function finishFlick(event) {
         if (!flickInput || event.pointerId !== flickInput.id) return;
         moveFlick(event);
+        const center = flickInput.selected === "center";
         const key = flickInput.options[flickInput.selected];
         cancelFlick();
         const scan = scancodes[key.codes[0]];
-        keyTransitions.push(scan, -scan);
+        // Zero ends one guest input sample. Keep the center tap down for
+        // three samples, then leave a distinct up sample before another tap.
+        if (center) keyTransitions.push(scan, 0, 0, 0, -scan, 0);
+        else keyTransitions.push(scan, -scan);
     }
     const latchedModifiers = new Set();
     const phoneModifiers = () => coarsePointer.matches && Math.min(innerWidth, innerHeight) <= 560;
@@ -813,7 +817,7 @@
     }
     function releaseAllInput() {
         cancelFlick();
-        const releases = new Set([...guestWebKeys, ...keyTransitions.map(Math.abs)]);
+        const releases = new Set([...guestWebKeys, ...keyTransitions.filter(Boolean).map(Math.abs)]);
         for (const key of pressedKeytops.values()) releases.add(scancodes[key.codes[0]]);
         for (const code of latchedModifiers) releases.add(scancodes[code]);
         latchedModifiers.clear();
@@ -825,6 +829,7 @@
         refreshShiftLabels();
         clearPad();
     }
+    document.addEventListener("pointerup", finishFlick, true);
     document.addEventListener("pointerup", e => {releaseKeyPointer(e.pointerId);heldPadKeys.delete(e.pointerId);showPad();}, true);
     document.addEventListener("pointercancel", e => {releaseKeyPointer(e.pointerId);heldPadKeys.delete(e.pointerId);showPad();}, true);
     document.addEventListener("touchcancel", releaseAllInput, {passive:true});
@@ -925,7 +930,7 @@
             });
             if (rows === keyboardRows) {
                 key.addEventListener("pointermove", moveFlick);
-                key.addEventListener("pointerup", finishFlick);
+
                 key.addEventListener("pointercancel", event => { if (flickInput?.id === event.pointerId) cancelFlick(); });
             }
             key.addEventListener("lostpointercapture", event => { if (rows === keyboardRows && flickInput?.id === event.pointerId) cancelFlick(); releaseKeyPointer(event.pointerId); });
@@ -1639,6 +1644,7 @@
         },
         keyboardInput() {
             const next = keyTransitions[0];
+            if (next === 0) keyTransitions.shift();
             // A fast tap must remain down for at least one emulator frame.
             if (!next || sampledKeys.has(Math.abs(next)) ||
                 (kanaHoldFrames && Math.abs(next) === scancodes.KanaMode)) {
