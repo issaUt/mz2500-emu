@@ -15,17 +15,19 @@
     let output;
     let setupLocked = false;
     let configuring = false;
+    let shareDrive = "";
     function showRunningStatus() {
         const share = folder ? folder.name : "未接続";
         const sound = midi ? `${outputs.filter(port => port.state === "connected").length}ポート` : "未接続";
-        document.querySelector("#slash-summary").textContent = `共有：${share} / MIDI：${sound}`;
+        document.querySelector("#slash-summary").textContent = `${shareDrive || "共有："}${share} / MIDI：${sound}`;
         folderButton.disabled = setupLocked || configuring || !folderSupported;
         folderMode.disabled = setupLocked || configuring;
         folderClear.disabled = setupLocked || configuring || !folder;
         midiButton.disabled = setupLocked || configuring || !midiSupported;
         midiClear.disabled = setupLocked || configuring || !midi;
+        document.querySelector("#slash-locked").hidden = !setupLocked;
         document.querySelector("#slash-setup-help").textContent = setupLocked
-            ? "変更・解除は起動設定で行えます。"
+            ? "変更・解除するには、起動設定に戻ってください。"
             : "";
     }
     function configure(button, status, configureService) {
@@ -302,7 +304,8 @@
             if (op === 1) {
                 require(body.length === 0 && (!session || session === generation), 2);
                 return reply([70, 73, 76, 69, 1, 0, 1, 1, ...le32(generation), ...le16(128), ...le16(128),
-                    ...le16(116), ...le16(1024), 8, 2, 1, 1, ...le32(0xffffffff), ...le32(writable ? 0xcbf : (0xcbf & ~0x820))]);
+                    ...le16(116), ...le16(1024), 8, 2, 1, 1, ...le32(0xffffffff), // HOS streaming writes require both the open/commit (0x200) and block (0x800) flags.
+                    ...le32(0x49f | (writable ? 0xa20 : 0))]);
             }
             require(session === generation, 2);
             if ((op >= 12 && op <= 19) || (op >= 40 && op <= 42) || op === 53) return writeRequest(op, body);
@@ -447,7 +450,7 @@
             }
             throw { status: 9 };
         }
-        return (op, payload) => {
+        const submit = (op, payload) => {
             if (op !== 51) return execute(op, payload);
             require(payload.length === 20 && u32(payload) === 1);
             require(u32(payload, 4) === generation, 2);
@@ -473,6 +476,15 @@
                 return nextBlock();
             });
         };
+        submit.mode = mode => {
+            if (mode < 0) return +writable;
+            if (mode && !folderWritable) return -1;
+            if (stream || handles.some(Boolean) || stages.size ||
+                [...transactions.values()].some(tx => tx.state < 3)) return -2;
+            writable = Boolean(mode);
+            return +writable;
+        };
+        return submit;
     }
 
     let fileSession;
@@ -492,6 +504,7 @@
         midiPendingUntil = 0;
     }
     window.webPico = {
+        setShareDrive(name) { shareDrive = name; showRunningStatus(); },
         encodeFilename: encodeSjis,
         enabled: service => service === 0 ? Boolean(folder) : Boolean(midi),
         fileName() {
@@ -504,6 +517,7 @@
         },
         ready: () => !configuring,
         resetFile() { fileSession = makeFileSession(folder, folderWritable); fileReply = undefined; },
+        fileMode(mode) { return fileSession.mode(mode); },
         submitFile(operation, payload) {
             const session = fileSession;
             if (!session) { fileReply = { status: 6, bytes: new Uint8Array() }; return; }

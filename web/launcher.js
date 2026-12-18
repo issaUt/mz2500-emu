@@ -1045,7 +1045,41 @@
     let recoveringMedia = false;
     let savingMedia = false;
     let mediaSaveError = "";
+    function downloadFd(disk) {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([Module.FS.readFile(disk.path)], {type:"application/octet-stream"}));
+        link.download = disk.name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    }
+
+    function confirmRemoval(target, disk) {
+        const dialog = document.querySelector("#remove-fd");
+        const warning = dialog.querySelector("#fd-warning");
+        const save = dialog.querySelector("#save-fd");
+        const saved = dialog.querySelector("#saved-fd");
+        const discard = dialog.querySelector("#discard-fd");
+        warning.textContent = "FD" + target + " の一時ディスク " + disk.name + " に変更があります。取り出しますか？";
+        dialog.returnValue = "";
+        saved.hidden = true;
+        save.hidden = discard.hidden = false;
+        save.onclick = () => {
+            downloadFd(disk);
+            warning.textContent = "D88のダウンロード完了を確認してください。保存できなかった場合はキャンセルしてください。";
+            save.hidden = discard.hidden = true;
+            saved.hidden = false;
+        };
+        return new Promise(resolve => {
+            dialog.onclose = () => {
+                save.onclick = dialog.onclose = null;
+                resolve(["saved", "discard"].includes(dialog.returnValue));
+            };
+            dialog.showModal();
+        });
+    }
+
     const mediaStorage = window.createMediaStorage({
+        confirmRemoval,
         readFile: path => Module.FS.readFile(path),
         changed({ saving, dirty }) {
             savingMedia = saving;
@@ -1065,9 +1099,10 @@
                     item.file = file;
                     item.bytes = bytes;
                     item.name = disk.name;
+                    item.displayPath = disk.displayPath;
                     item.handle = disk.handle;
                     if (item === bootHdd) await saveSelection(item, {
-                        file, handle: disk.handle, name: disk.name,
+                        file, handle: disk.handle, name: disk.name, displayPath: disk.displayPath,
                     });
                 }
             },
@@ -1222,19 +1257,99 @@
         }
     }
 
+    const slashBox = document.querySelector("#slash-boot");
+    const slashInfo = document.querySelector("#slash-info");
+    const slashCopy = document.querySelector("#slash-copy");
+    const slashPaused = true; // Resume after validation of the replacement media.
+    const canCopy = !slashPaused && typeof window.showDirectoryPicker === "function";
+    if (!slashPaused && !canCopy) {
+        const notice = document.createElement("div");
+        notice.className = "boot-help";
+        notice.textContent = "このブラウザでは読み取り専用です。読み書きにはPC版のChromeまたはEdgeをご利用ください。";
+        slashBox.querySelector("strong").after(notice);
+    }
+    document.querySelector("#slash-copy-option").hidden = !canCopy;
+    slashCopy.checked = canCopy;
+    function copyHint() {
+        slashInfo.textContent = slashCopy.checked ? "読み書き用のコピーを選択したフォルダ内に作成します。" : "読み取り専用でセットします。";
+    }
+    slashCopy.addEventListener("change", copyHint);
+    copyHint();
+    async function selectSlash(slots, images) {
+        if (creatingDisk || running || recoveringMedia || media.some(m => m.loading)) return;
+        if (slots.includes(5) && !bootSasi.bytes) {
+            slashInfo.textContent = "HDD版にはSASI ROMを指定してください。";
+            return;
+        }
+        const targets = media.filter(m => [1, 2, 5, 7].includes(m.slot));
+        const selected = targets.filter(m => m.bytes).map(m => m.name);
+        if (selected.length && !confirm("現在のFD・HD・CMTの選択を解除してセットしますか？\n" + selected.join("、"))) return;
+        creatingDisk = true;
+        const controls = [...document.querySelectorAll("#boot-files button:enabled, #boot-files input:enabled, #boot-mode:enabled")];
+        controls.forEach(b => b.disabled = true);
+        updateStart();
+        try {
+            const folder = slashCopy.checked ? await window.showDirectoryPicker({mode:"readwrite"}) : null;
+            slashInfo.textContent = "slash起動セットを準備中です…";
+            const disks = await window.prepareSlashBoot(slots, images, folder);
+            for (const item of targets) {
+                document.getElementById(item.id).value = "";
+                const disk = disks.find(d => d.slot === item.slot);
+                Object.assign(item, {restoreHandle:undefined, selectionChanged:true, selectedFile:disk?.file, error:undefined,
+                    name:disk?.name, displayPath:disk?.displayPath ?? (disk ? "slash配布版 / " + disk.name : undefined), file:disk?.file, handle:disk?.handle, bytes:disk?.bytes});
+            }
+            setBootMode(0);
+            const hd = disks.find(d => d.slot === 5);
+            await saveSelection(bootHdd, hd?.handle ? {file:hd.file, handle:hd.handle, name:hd.name, displayPath:hd.displayPath} : undefined);
+            slashInfo.textContent = folder ? "作業用コピーをセットしました。" : "配布版を読み取り専用でセットしました。";
+        } catch (error) {
+            if (error.name === "AbortError") copyHint();
+            else slashInfo.textContent = "セットできませんでした。 " + error.message;
+        } finally {
+            creatingDisk = false;
+            controls.forEach(b => b.disabled = false);
+            updateStart();
+        }
+    }
+    if (slashPaused) {
+        slashBox.hidden = false;
+        for (const id of ["slash-fd", "slash-hd"]) {
+            const button = document.getElementById(id);
+            button.disabled = true;
+            button.hidden = false;
+        }
+        slashInfo.textContent = "配布イメージの確認中につき、一時停止しています。";
+    } else fetch("slash-boot.json", {cache:"no-store"}).then(r => r.ok ? r.json() : {}).then(images => {
+        for (const [id, slots] of [["slash-fd", [1,2]], ["slash-hd", [5]]]) {
+            if (!slots.every(slot => images[slot])) continue;
+            const button = document.getElementById(id);
+            slashBox.hidden = button.hidden = false;
+            button.addEventListener("click", () => selectSlash(slots, images));
+        }
+    }).catch(() => { /* Optional boot media are not installed. */ });
+
+    let creatingDisk = false;
     function updateStart() {
         for (const item of media) {
             const indicator = document.getElementById(`${item.id}-state`);
             indicator.textContent = item.bytes ? "☑" : item.error ? "×" : item.loading ? "…" : "☐";
-            indicator.title = item.bytes ? item.name : item.error || (item.loading ? "読み込み中" : "未設定");
+            indicator.title = item.bytes ? (item.displayPath || item.name) : item.error || (item.loading ? "読み込み中" : "未設定");
             indicator.setAttribute("aria-label", indicator.title);
+            if ([1, 2, 5].includes(item.slot)) {
+                const path = document.getElementById(item.id + "-path");
+                if (path) {
+                    path.hidden = !item.bytes;
+                    const access = item.handle ? "読み書き" : item.restoreHandle ? "起動時に書き込み許可を確認" : "読み取り専用";
+                    path.textContent = item.bytes ? (item === bootHdd ? "【" + access + "】" : "") + indicator.title : "";
+                }
+            }
         }
         for (const [item, button] of clearButtons) {
-            button.disabled = !item.bytes && !item.loading && !item.error;
+            button.disabled = creatingDisk || (!item.bytes && !item.loading && !item.error);
         }
         const missing = media.filter(item => !item.optional && !item.bytes);
         const loading = media.some(item => item.loading);
-        start.disabled = !ready || running || recoveringMedia || loading || missing.length > 0;
+        start.disabled = creatingDisk || !ready || running || recoveringMedia || loading || missing.length > 0;
         if (!ready || running || recoveringMedia) return;
         const messages = media.filter(item => item.loading || item.error || missing.includes(item))
             .map(item => `${item.label}：${item.error || (item.loading ? "読み込み中" : "未選択")}`);
@@ -1380,11 +1495,217 @@
         emmStatus.textContent = `${written}件を交換フォルダに書き出しました。`;
     }));
 
+    // Only the compatible slash IOCS requests text. Keep composition in the browser.
+    const imeBar = document.getElementById("ime-bar");
+    const imeToggle = document.getElementById("ime-toggle");
+    const imeText = document.getElementById("ime-text");
+    const imeError = document.getElementById("ime-error");
+    const imeQueue = [];
+    let composing = false, imeTimer, imeDiscard = false, imeUpdated = 0;
+    function closeIme(discard = false) {
+        clearTimeout(imeTimer);
+        composing = false;
+        imeText.hidden = true;
+        imeText.value = imeError.textContent = "";
+        imeToggle.setAttribute("aria-pressed", "false");
+        if (discard) {
+            imeQueue.length = 0;
+            imeDiscard = true;
+        }
+    }
+    function toggleIme() {
+        if (!running || imeBar.hidden) return;
+        if (!imeText.hidden) {
+            closeIme();
+            screen.focus({preventScroll:true});
+            return;
+        }
+        releaseAllInput();
+        imeToggle.setAttribute("aria-pressed", "true");
+        imeText.hidden = false;
+        imeText.focus();
+    }
+    function submitIme(control = 0) {
+        clearTimeout(imeTimer);
+        if (imeText.hidden || composing || (!imeText.value && !control)) return;
+        try {
+            const text = imeText.value.normalize("NFC");
+            const bytes = window.webPico.encodeFilename(text);
+            if (bytes.some(b => b < 32 || b === 127)) throw Error();
+            if (control) bytes.push(control);
+            if (imeQueue.length + bytes.length > 1024) {
+                imeError.textContent = "入力が長すぎます。短く区切ってください。";
+                return;
+            }
+            imeQueue.push(...bytes);
+            imeUpdated = performance.now();
+            imeText.value = imeError.textContent = "";
+        } catch {
+            imeError.textContent = "CP932に変換できない文字があります。";
+        }
+    }
+    // Keep Safari from blurring the editor before the toggle click.
+    imeToggle.addEventListener("pointerdown", event => {
+        if (!imeText.hidden) event.preventDefault();
+    });
+    imeToggle.addEventListener("click", toggleIme);
+    imeText.addEventListener("compositionstart", () => { composing = true; clearTimeout(imeTimer); });
+    imeText.addEventListener("compositionend", event => {
+        composing = false;
+        // Safari and Chrome differ in the order of the final input and compositionend.
+        clearTimeout(imeTimer);
+        if (event.data) imeTimer = setTimeout(() => {
+            if (document.activeElement === imeText && document.hasFocus()) submitIme();
+        }, 0);
+    });
+    imeText.addEventListener("input", event => {
+        imeError.textContent = "";
+    });
+    const imeNavigation = new Map([
+        ["ArrowRight", 0x1c], ["ArrowLeft", 0x1d], ["ArrowUp", 0x1e],
+        ["ArrowDown", 0x1f], ["Backspace", 0x08],
+    ]);
+    let imeHeldKey = "";
+    for (const type of ["keydown","keyup","keypress"]) {
+        window.addEventListener(type, event => {
+            if (imeBar.hidden || !running) return;
+            const field = event.target === imeText;
+            if (!field && event.target !== screen) return;
+            if (event.shiftKey && (event.code === "Convert" || event.key === "Convert" || event.keyCode === 28)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (type === "keydown" && !event.repeat) toggleIme();
+                return;
+            }
+            if (!field) return;
+            event.stopImmediatePropagation();
+            if (type === "keyup" && imeHeldKey === event.key) imeHeldKey = "";
+            if (type !== "keydown" || composing || event.isComposing || event.keyCode === 229) return;
+            if (imeNavigation.has(event.key)) {
+                if (imeText.value || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+                event.preventDefault();
+                // Holding Backspace while editing must not continue into the guest.
+                if (event.repeat && imeHeldKey !== event.key) return;
+                imeHeldKey = event.key;
+                submitIme(imeNavigation.get(event.key));
+                return;
+            }
+            if (event.key === "Escape") { event.preventDefault(); toggleIme(); }
+            if (event.key === "Enter") { event.preventDefault(); if (!event.repeat) submitIme(imeText.value ? 0 : 13); }
+        }, true);
+    }
+    function suspendIme() {
+        imeHeldKey = "";
+        if (imeText.hidden) return;
+        clearTimeout(imeTimer);
+        composing = false;
+        imeQueue.length = 0;
+        imeDiscard = true;
+    }
+    imeText.addEventListener("blur", suspendIme);
+    imeText.addEventListener("focus", releaseAllInput);
+    window.addEventListener("blur", suspendIme);
+    function slashIme(available, heap, offset, capacity) {
+        if (!available || !running) {
+            if (!imeBar.hidden) { closeIme(true); imeBar.hidden = true; }
+            return 0;
+        }
+        if (imeBar.hidden) imeBar.hidden = false;
+        if (imeDiscard) { imeDiscard = false; return -1; }
+        if (!imeQueue.length) return 0;
+        if (performance.now() - imeUpdated > 5000) { imeQueue.length = 0; return 0; }
+        if (imeQueue.length > capacity) return 0;
+        heap.set(imeQueue, offset);
+        const count = imeQueue.length;
+        imeQueue.length = 0;
+        return count;
+    }
+
+    const feedDialog = document.querySelector("#feed-dialog");
+    const feedText = document.querySelector("#feed-text");
+    const feedFile = document.querySelector("#feed-file");
+    const feedError = document.querySelector("#feed-error");
+    const feedClear = document.querySelector("#feed-clear");
+    const feedStart = document.querySelector("#feed-start");
+    const feedOpen = document.querySelector("#feed-open");
+    const feedStop = document.querySelector("#feed-stop");
+    let feedBytes, stopFeed = false;
+    feedOpen.onclick = () => {
+        if (!running) return;
+        feedDialog.showModal();
+        feedText.focus();
+    };
+    feedDialog.onclose = () => screen.focus();
+    for (const type of ["keydown","keyup","keypress"]) {
+        window.addEventListener(type, event => {
+            if (feedDialog.contains(event.target)) event.stopImmediatePropagation();
+        }, true);
+    }
+    feedFile.onchange = async () => {
+        const file = feedFile.files[0];
+        if (!file) return;
+        feedFile.disabled = feedClear.disabled = feedStart.disabled = true;
+        feedError.textContent = "";
+        try {
+            if (file.size > 65536) throw Error("64KBを超えています。");
+            const text = await file.text();
+            if (/[^\x20-\x7e\t\r\n]/.test(text)) throw Error("半角英数字・記号のみ対応しています。");
+            feedText.value = text;
+        } catch (error) {
+            feedError.textContent = error.message;
+        } finally {
+            feedFile.value = "";
+            feedFile.disabled = feedClear.disabled = feedStart.disabled = false;
+        }
+    };
+    feedClear.onclick = () => {
+        feedText.value = "";
+        feedError.textContent = "";
+        feedText.focus();
+    };
+    document.querySelector("#feed-close").onclick = () => feedDialog.close();
+    feedStart.onclick = () => {
+        const text = feedText.value;
+        if (!running || paused || !imeText.hidden || !text || text.length > 65536 || /[^\x20-\x7e\t\r\n]/.test(text)) {
+            feedError.textContent = !running || paused ? "実行を再開してください。" :
+                !imeText.hidden ? "日本語入力を解除してください。" : "半角のテキストを1～65536文字で入力してください。";
+            return;
+        }
+        feedError.textContent = "";
+        feedBytes = new TextEncoder().encode(text);
+        feedOpen.hidden = true;
+        feedStop.hidden = false;
+        feedDialog.close();
+    };
+    feedStop.onclick = () => { stopFeed = true; screen.focus(); };
+
     window.Module = {
+        feedRequest() {
+            if (stopFeed) { stopFeed = false; feedBytes = undefined; return -1; }
+            return feedBytes?.length || 0;
+        },
+        feedRead(heap, pointer) { heap.set(feedBytes, pointer); feedBytes = undefined; },
+        feedSlow: () => document.querySelector("#feed-slow").checked,
+        feedError(message) { status.textContent = message; },
+        feedProgress(position, total) {
+            feedOpen.hidden = !!total;
+            feedStop.hidden = !total;
+            if (total) feedStop.textContent = "入力中止 " + position + "/" + total;
+            else { stopFeed = false; feedBytes = undefined; }
+        },
+        slashIme,
         pico: window.webPico,
         syncEmm(bytes, phase) {
-            if (phase === 1 && sharedMounted) bytes.set(sharedEmm);
-            if (phase === 2 && sharedMounted) sharedEmm = bytes.slice();
+            // Park the ordinary 640 KB only while the exchange disk is mounted.
+            // The core retains ordinary RAM across IPL and formats it on a resize.
+            if (phase === 1 && sharedMounted) {
+                ordinaryEmm = bytes.slice();
+                bytes.set(sharedEmm);
+            }
+            if (phase === 2 && sharedMounted) {
+                sharedEmm = bytes.slice();
+                bytes.set(ordinaryEmm);
+            }
             if (phase === 0 && emmRequest) {
                 const { action, resolve, reject } = emmRequest;
                 emmRequest = undefined;
@@ -1393,16 +1714,27 @@
             }
             return sharedMounted;
         },
+        fdAction(target) { return pending?.slot === target ? pending.action || 0 : 0; },
+        fdProtection(target, fallback) {
+            const disk = pending?.installing && pending.slot === target ? pending : mounted.get(target);
+            return disk?.temporary ? Boolean(disk.protected) : fallback;
+        },
+        fdSetProtection(target, value) {
+            const disk = mounted.get(target);
+            if (!disk?.temporary) return false;
+            disk.protected = Boolean(value);
+            return true;
+        },
         mediaWritable(target) {
-            if (pending?.slot === target) return Boolean(pending.handle);
+            if (pending?.installing && pending.slot === target) return Boolean(pending.handle || pending.temporary);
             return mediaStorage.writable(target);
         },
         hddWritable(unit) { return Module.mediaWritable(unit + 5); },
         markMediaDirty(target) { return mediaStorage.markDirty(target); },
-        async flushMedia(target = 0) {
+        async flushMedia(target = 0, removing = false) {
             mediaSaveError = "";
             try {
-                await mediaStorage.flush(target);
+                await mediaStorage.flush(target, removing);
                 return true;
             } catch (error) {
                 mediaSaveError = error.message + " メモリ上の変更は保持しています。再試行してください。";
@@ -1486,6 +1818,10 @@
         setMonitorMode(mode) {
             try { localStorage.setItem("monitor-mode", String(mode)); } catch {}
         },
+        confirmEmmChange(enabled) {
+            const size = enabled ? "1 MB" : "640 KB";
+            return window.confirm("EMMを" + size + "に変更しますか？次のIPLリセットで通常EMMの全データが消えます。共有用EMMは保持されます。");
+        },
         emmExpansion() { return emmExpansion.checked ? 1 : 0; },
         setEmmExpansion(enabled) { emmExpansion.checked = Boolean(enabled); },
         mountedMediaName(target) { return mounted.get(target)?.name ?? ""; },
@@ -1518,7 +1854,16 @@
             }
         },
         locateFile: (path, prefix) => prefix + path + (path.endsWith(".wasm") ? "?v=web-media-save-1" : ""),
+        shareDrive(kind) {
+            const name = ["", "HOST:", "HOS:"][kind];
+            document.querySelector("#share-heading").textContent = name ? "共有フォルダ（" + name + "）" : "共有フォルダ";
+            window.webPico.setShareDrive(name);
+        },
         machineStopped() {
+            Module.shareDrive(0);
+            Module.feedProgress(0, 0);
+            if (feedDialog.open) feedDialog.close();
+            slashIme(0);
             void window.webSerial.disconnect();
             showMachineMode(0);
             if (!running && !recoveringMedia) return;
@@ -1661,12 +2006,22 @@
         mediaNext(pointer, capacity) {
             if (!pending) return 0;
             if (pending.slot >= 8) return pending.slot;
+            pending.installing = !!pending.path;
+            mediaSaveError = "";
             Module.stringToUTF8(pending.path, pointer, capacity);
             return pending.slot;
         },
         mediaComplete(ok, message) {
             const request = pending;
             pending = undefined;
+            if (request.action < 0) {
+                mount.disabled = false;
+                if (ok && request.action === -2) {
+                    downloadFd(mounted.get(request.slot));
+                    status.textContent = "D88のダウンロードを開始しました。一時ディスクは取り出し時にも保存を確認します。";
+                } else status.textContent = mediaSaveError || Module.UTF8ToString(message);
+                return;
+            }
             if (request.slot >= 8) {
                 if (ok) status.textContent = request.slot === 8 ?
                     "IPLリセットを実行しました。" : Module.UTF8ToString(message);
@@ -1676,18 +2031,20 @@
             if (ok) {
                 const previous = mounted.get(request.slot);
                 if (previous) Module.FS.unlink(previous.path);
-                registerMounted(request.slot, { path: request.path, name: request.name, handle: request.handle, file: request.file });
+                registerMounted(request.slot, { temporary:request.temporary, path: request.path, name: request.name, handle: request.handle, file: request.file });
                 if (request.slot === 5) {
                     bootHdd.bytes = request.bytes;
+                    bootHdd.restoreHandle = undefined;
                     bootHdd.handle = request.handle;
                     bootHdd.file = request.file;
                     bootHdd.name = request.name;
+                    bootHdd.displayPath = undefined;
                     bootHdd.error = undefined;
                     saveSelection(bootHdd, { file: request.file, handle: request.handle, name: request.name });
                 }
                 updateMount();
             } else {
-                Module.FS.unlink(request.path);
+                if (Module.FS.analyzePath(request.path).exists) Module.FS.unlink(request.path);
             }
             status.textContent = !ok && mediaSaveError ? mediaSaveError :
                 `${request.name} — ${Module.UTF8ToString(message)}`;
@@ -1708,7 +2065,10 @@
         });
         const readSelection = async (file = input.files[0], handle) => {
             if (file && item.selectedFile === file) return;
+            if (item.slot) copyHint();
+            item.restoreHandle = undefined;
             item.selectedFile = file;
+            item.displayPath = undefined;
             item.handle = undefined;
             item.selectionChanged = true;
             item.bytes = undefined;
@@ -1748,9 +2108,10 @@
 
     for (const [item, button] of clearButtons) {
         button.addEventListener("click", () => {
+            if (item.slot) copyHint();
             document.getElementById(item.id).value = "";
             item.selectionChanged = true;
-            item.selectedFile = item.bytes = item.name = item.error = item.handle = item.file = undefined;
+            item.restoreHandle = item.selectedFile = item.displayPath = item.bytes = item.name = item.error = item.handle = item.file = undefined;
             item.loading = false;
             if (item === bootHdd || item === bootSasi) saveSelection(item);
             updateStart();
@@ -1763,7 +2124,7 @@
             const request = store.get(item.id);
             request.onsuccess = async () => {
                 const saved = request.result;
-                if (item.selectionChanged || running || recoveringMedia || !saved) return;
+                if (item.selectionChanged || running || recoveringMedia || !saved || (creatingDisk && item === bootHdd)) return;
                 item.loading = true;
                 updateStart();
                 try {
@@ -1774,8 +2135,10 @@
                     if (!item.valid(bytes?.length)) throw new Error("保存したファイルを使用できません");
                     item.bytes = bytes;
                     item.name = saved.name;
+                    item.displayPath = saved.displayPath;
                     item.file = file;
                     item.handle = writable ? saved.handle : undefined;
+                    if (item === bootHdd && !writable) item.restoreHandle = saved.handle;
                 } catch {
                     if (item.selectionChanged || running) return;
                     item.error = "保存したファイルを読み込めません";
@@ -1790,9 +2153,27 @@
     });
     updateStart();
 
-    setup.addEventListener("submit", event => {
+    setup.addEventListener("submit", async event => {
         event.preventDefault();
         if (start.disabled || !window.webPico.ready()) return;
+        if (bootSasi.bytes && bootHdd.bytes && !bootHdd.handle) {
+            const handle = bootHdd.restoreHandle;
+            if (handle) {
+                bootHdd.loading = true;
+                updateStart();
+                const granted = await handle.requestPermission({mode:"readwrite"}).catch(() => "denied");
+                if (bootHdd.restoreHandle !== handle) return;
+                bootHdd.loading = false;
+                if (granted === "granted") {
+                    bootHdd.handle = handle;
+                    bootHdd.restoreHandle = undefined;
+                }
+                updateStart();
+                if (start.disabled || !window.webPico.ready()) return;
+            }
+            if (!bootHdd.handle && !confirm("HD1「" + (bootHdd.displayPath || bootHdd.name) +
+                "」は読み取り専用です。変更は保存できません。\nこのまま起動しますか？")) return;
+        }
         window.webPico.lockSetup(true);
         running = true;
         debugCommand = 0;
@@ -1810,7 +2191,7 @@
                 if (item.slot === 7) item.path = /\.mzt$/i.test(item.name) ? "/CMT.MZT" : "/CMT.WAV";
                 Module.FS.writeFile(item.path, item.bytes, { canOwn: true });
                 if (item.id === "boot-sasi") hasSasi = true;
-                if (item.slot) registerMounted(item.slot, { path: item.path, name: item.name, handle: item.handle, file: item.file });
+                if (item.slot) registerMounted(item.slot, { path: item.path, name: item.name, displayPath: item.displayPath, handle: item.handle, file: item.file });
             }
             mount.hidden = false;
             joyReadStatus.hidden = false;
@@ -1830,13 +2211,16 @@
     function updateMount() {
         const target = Number(slot.value);
         const hardDisk = target === 5 || target === 6;
+        document.querySelector("#fd-tools").hidden = target < 1 || target > 4;
+        document.querySelector("#download-fd").hidden = document.querySelector("#eject-fd").hidden =
+            !mounted.get(target)?.temporary;
         for (const row of mountedMedia) {
             const drive = Number(row.dataset.mountedSlot);
             const current = mounted.get(drive);
-            const readOnly = current && (drive === 5 || drive === 6) && !current.handle;
+            const access = current && (drive === 5 || drive === 6) ? (current.handle ? "（読み書き）" : "（読み取り専用）") : "";
             const missingSasi = drive === 5 && bootHdd.bytes && !hasSasi;
-            row.textContent = current ? current.name + (readOnly ? "（読み取り専用）" : "")
-                : missingSasi ? `${bootHdd.name}（未装着・SASI ROM未設定）` : "未装着";
+            row.textContent = current ? (current.displayPath || current.name) + (current.temporary ? "（一時）" : "") + access
+                : missingSasi ? `${bootHdd.displayPath || bootHdd.name}（未装着・SASI ROM未設定）` : "未装着";
             row.toggleAttribute("data-empty", !current);
             row.previousElementSibling.setAttribute("aria-current", String(drive === target));
         }
@@ -1845,6 +2229,28 @@
         mediaFile.accept = target === 7 ? ".wav,.mzt" : hardDisk ? ".hdd,.img" : ".d88";
     }
 
+    function requestFd(target, action) {
+        if (!running || pending || savingMedia || mount.disabled || target < 1 || target > 4) return;
+        if (action < 0 && !mounted.get(target)?.temporary) return;
+        pending = { slot:target, action, temporary:action > 0,
+            name:"FD" + target + (action === 2 ? "-2DD.d88" : "-2D.d88"),
+            path:action > 0 ? "/temporary-" + (++sequence) + ".d88" : "" };
+        mount.disabled = true;
+        if (paused) debugCommand = 2;
+        screen.focus();
+    }
+    document.querySelector("#new-fd").onclick = () => {
+        const target = Number(slot.value);
+        const dialog = document.querySelector("#create-fd");
+        dialog.querySelector("#create-title").textContent = "FD" + target + " に一時ディスクを作成";
+        dialog.returnValue = "";
+        dialog.onclose = () => {
+            if (dialog.returnValue === "create") requestFd(target, Number(dialog.querySelector("#fd-type").value));
+        };
+        dialog.showModal();
+    };
+    document.querySelector("#download-fd").onclick = () => requestFd(Number(slot.value), -2);
+    document.querySelector("#eject-fd").onclick = () => requestFd(Number(slot.value), -1);
     slot.addEventListener("change", updateMount);
     chooseMedia.addEventListener("click", () => Module.chooseMedia(Number(slot.value)));
     const copyScreenshot = document.querySelector("#copy-screenshot");
@@ -1891,7 +2297,7 @@
     function stopAndSave() {
         if (pending || savingMedia) return;
         if (recoveringMedia) {
-            void Module.flushMedia().then(ok => { if (ok) Module.machineStopped(); });
+            void Module.flushMedia(0, true).then(ok => { if (ok) Module.machineStopped(); });
             return;
         }
         pending = { slot: 9 };
