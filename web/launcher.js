@@ -1260,7 +1260,7 @@
     const slashBox = document.querySelector("#slash-boot");
     const slashInfo = document.querySelector("#slash-info");
     const slashCopy = document.querySelector("#slash-copy");
-    const slashPaused = true; // Resume after validation of the replacement media.
+    const slashPaused = false;
     const canCopy = !slashPaused && typeof window.showDirectoryPicker === "function";
     if (!slashPaused && !canCopy) {
         const notice = document.createElement("div");

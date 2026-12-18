@@ -1,0 +1,9 @@
+{
+  "base": "SLANG-compiler/runtime/libmz25iocs_print.asm",
+  "base_sha256": "6348f2721829956c1f7a657b5ac909a674012f541f53edc3c7e3246c7097c7d9",
+  "license": "SLANG_COMPILER_LICENSE.txt",
+  "changes": [
+    "PRT preserves IX/IY for shell runtime"
+  ],
+  "compiler_modified": false
+}
