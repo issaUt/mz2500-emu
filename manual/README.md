@@ -71,7 +71,15 @@ Web版を使う場合は、PowerShellで次のコマンドを実行すると、C
 & "C:\Program Files\Google\Chrome\Application\chrome.exe" --app=https://issaut.github.io/mz2500-emu/web/
 ```
 
-デスクトップにショートカットを作るには、右クリックして **新規作成 → ショートカット** を選び、「項目の場所」に上のコマンドから先頭の `&` と空白を除いた部分を入力します。Chromeのインストール先が異なる場合はパスを変更してください。
+**デスクトップのショートカット用**
+
+デスクトップを右クリックして **新規作成 → ショートカット** を選び、「項目の場所」に次の1行をそのまま貼り付けます。
+
+```text
+"C:\Program Files\Google\Chrome\Application\chrome.exe" --app=https://issaut.github.io/mz2500-emu/web/
+```
+
+**次へ** を押し、名前に「MZ-2500 Web」と入力して **完了** を押します。Chromeのインストール先が異なる場合はパスを変更してください。
 
 ### HDDの書き込み許可（Chrome）
 
