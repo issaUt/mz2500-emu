@@ -479,9 +479,13 @@
           <button id="start" disabled>起動</button>
         </div>
         <div class="rom-row"><span id="ipl-state" class="rom-state"></span><span class="required-name">IPL ROM<small>必須</small></span><button id="ipl-choose" type="button" aria-label="IPL ROMを参照">参照</button><input id="ipl" type="file" accept=".rom,.bin" hidden></div>
+        <div class="boot-help media-path" id="ipl-path" hidden></div>
         <div class="rom-row"><span id="kanji-state" class="rom-state"></span><span class="required-name">漢字ROM<small>必須</small></span><button id="kanji-choose" type="button" aria-label="漢字ROMを参照">参照</button><input id="kanji" type="file" accept=".rom,.bin" hidden></div>
+        <div class="boot-help media-path" id="kanji-path" hidden></div>
         <div class="rom-row"><span id="dict-state" class="rom-state"></span><span>辞書ROM（任意）</span><button id="dict-choose" type="button" aria-label="辞書ROMを参照">参照</button><input id="dict" type="file" accept=".rom,.bin" hidden></div>
+        <div class="boot-help media-path" id="dict-path" hidden></div>
         <div class="rom-row"><span id="boot-sasi-state" class="rom-state"></span><span>SASI ROM（任意）</span><span><button id="boot-sasi-clear" type="button" aria-label="SASI ROMを解除" disabled>解除</button> <button id="boot-sasi-choose" type="button" aria-label="HDD用SASI ROMを参照">参照</button></span><input id="boot-sasi" type="file" accept=".rom,.bin" hidden></div>
+        <div class="boot-help media-path" id="boot-sasi-path" hidden></div>
         <div id="slash-boot" hidden>
           <strong>slash起動セット（4000H版 0.31）</strong>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
@@ -654,7 +658,7 @@
   <script defer src="serial.js?v=181a03583681184dc203badabce0f148c3fc7b99eecdcd81319d5e9518130b83"></script>
   <script defer src="pico.js?v=62d5db4b1c1eae5b866096f7fe5b6102b88b09c2fbabb0cfea04ab9543accca5"></script>
   <script defer src="slash-boot.js?v=de7dae2e50d1b48a4d865b12b977dc7403b386c4b797f15246baa6be30593f07"></script>
-  <script defer src="launcher.js?v=76fa3e5d94022f97f0ee20142e114418cd614559979d7b32b5fe2ecdccaf378a"></script>
+  <script defer src="launcher.js?v=e5910b1525b918146b532230498b77794469e91adcae1204dad437b4b1e6d881"></script>
   <script defer src="mz2500_sdl.js?v=4f61ac302185adc0cf167215aa45c7d69fb58bae7e1a33728671b229934d1ba8"></script>
 
   <dialog class="fd-dialog" id="create-fd">

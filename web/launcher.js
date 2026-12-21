@@ -1335,7 +1335,7 @@
             indicator.textContent = item.bytes ? "☑" : item.error ? "×" : item.loading ? "…" : "☐";
             indicator.title = item.bytes ? (item.displayPath || item.name) : item.error || (item.loading ? "読み込み中" : "未設定");
             indicator.setAttribute("aria-label", indicator.title);
-            if ([1, 2, 5].includes(item.slot)) {
+            if (!item.slot || [1, 2, 5].includes(item.slot)) {
                 const path = document.getElementById(item.id + "-path");
                 if (path) {
                     path.hidden = !item.bytes;
