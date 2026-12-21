@@ -70,7 +70,7 @@
     .rom-state { text-align: center; }
     .boot-media { margin: 1em 0; }
     .required-name { color: #9ce6a8; }
-    .required-name small { margin-inline-start: .4em; }
+    .rom-file { color: #b8dbf8; font-size: .8125rem; overflow-wrap: anywhere; margin-left: .45em; }
     .media-path { overflow-wrap: anywhere; color: #b8dbf8; margin: 0 0 6px 24px; }
     .boot-help { font-size: .875rem; }
     .machine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
@@ -478,14 +478,11 @@
           </label>
           <button id="start" disabled>起動</button>
         </div>
-        <div class="rom-row"><span id="ipl-state" class="rom-state"></span><span class="required-name">IPL ROM<small>必須</small></span><button id="ipl-choose" type="button" aria-label="IPL ROMを参照">参照</button><input id="ipl" type="file" accept=".rom,.bin" hidden></div>
-        <div class="boot-help media-path" id="ipl-path" hidden></div>
-        <div class="rom-row"><span id="kanji-state" class="rom-state"></span><span class="required-name">漢字ROM<small>必須</small></span><button id="kanji-choose" type="button" aria-label="漢字ROMを参照">参照</button><input id="kanji" type="file" accept=".rom,.bin" hidden></div>
-        <div class="boot-help media-path" id="kanji-path" hidden></div>
-        <div class="rom-row"><span id="dict-state" class="rom-state"></span><span>辞書ROM（任意）</span><button id="dict-choose" type="button" aria-label="辞書ROMを参照">参照</button><input id="dict" type="file" accept=".rom,.bin" hidden></div>
-        <div class="boot-help media-path" id="dict-path" hidden></div>
-        <div class="rom-row"><span id="boot-sasi-state" class="rom-state"></span><span>SASI ROM（任意）</span><span><button id="boot-sasi-clear" type="button" aria-label="SASI ROMを解除" disabled>解除</button> <button id="boot-sasi-choose" type="button" aria-label="HDD用SASI ROMを参照">参照</button></span><input id="boot-sasi" type="file" accept=".rom,.bin" hidden></div>
-        <div class="boot-help media-path" id="boot-sasi-path" hidden></div>
+        <div class="rom-row"><span id="ipl-state" class="rom-state"></span><span class="required-name">IPL ROM<span class="rom-file" id="ipl-path" hidden></span></span><button id="ipl-choose" type="button" aria-label="IPL ROMを参照">参照</button><input id="ipl" type="file" accept=".rom,.bin" hidden></div>
+        <div class="rom-row"><span id="kanji-state" class="rom-state"></span><span class="required-name">漢字ROM<span class="rom-file" id="kanji-path" hidden></span></span><button id="kanji-choose" type="button" aria-label="漢字ROMを参照">参照</button><input id="kanji" type="file" accept=".rom,.bin" hidden></div>
+        <div class="rom-row"><span id="dict-state" class="rom-state"></span><span>辞書ROM<span class="rom-file" id="dict-path" hidden></span></span><button id="dict-choose" type="button" aria-label="辞書ROMを参照">参照</button><input id="dict" type="file" accept=".rom,.bin" hidden></div>
+        <div class="rom-row"><span id="boot-sasi-state" class="rom-state"></span><span>SASI ROM<span class="rom-file" id="boot-sasi-path" hidden></span></span><span><button id="boot-sasi-clear" type="button" aria-label="SASI ROMを解除" disabled>解除</button> <button id="boot-sasi-choose" type="button" aria-label="HDD用SASI ROMを参照">参照</button></span><input id="boot-sasi" type="file" accept=".rom,.bin" hidden></div>
+        <div class="boot-help">IPL ROMと漢字ROMは必須です。</div>
         <div id="slash-boot" hidden>
           <strong>slash起動セット（4000H版 0.31）</strong>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
@@ -506,7 +503,7 @@
           <div class="boot-help media-path" id="boot-hdd-path" hidden></div>
         </div>
         <p><label><input id="emm-expansion" type="checkbox"> EMM 1 MB Expansion</label></p>
-        <p id="boot-media-help" class="boot-help">IPL ROMと漢字ROMがあれば起動できます。FD・HD・CMTは起動後にもセットできます。</p>
+        <p id="boot-media-help" class="boot-help">FD・HD・CMTは起動後にもセットできます。</p>
       </div>
       <fieldset id="mount" hidden>
         <legend id="running-boot-mode" aria-live="polite"></legend>
