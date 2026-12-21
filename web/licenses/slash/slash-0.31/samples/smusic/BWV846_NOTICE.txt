@@ -1,0 +1,16 @@
+J. S. Bach: Prelude in C major, BWV 846
+Source: Mutopia Project, Mutopia-2011/09/12-5
+https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=5
+License as published: Public Domain
+https://www.mutopiaproject.org/legal.html
+Maintainer: Tobias Erbsland
+Source history: entered by Shay Rojansky; edited by Han-Wen Nienhuys
+and Tobias Erbsland; version update by Javier Ruiz-Alma.
+Retrieved: 2026-12-10 (Japan Standard Time).
+
+BWV846.mid is the unchanged MIDI downloaded from Mutopia.
+wtk1-prelude1.ly is the unchanged LilyPond source.
+BWV846.SMI.BRD is a derived SLASH SMI1 stream with BRD padding.
+No musical events were added or removed. Channel event order is preserved;
+timing is quantized to the SMI clock (55.49 frames/second).
+This sample is not covered by a blanket SLASH source-code license.

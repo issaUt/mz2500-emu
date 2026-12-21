@@ -35,6 +35,6 @@ Web版開発のきっかけをくださったho-oginoさん、実機の挙動を
 ## 公開リンク
 
 - [Web版を開く](https://issaut.github.io/mz2500-emu/web/)
-- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.5)
+- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.5-r1)
 - [WSL向けSDL版ソース](wsl-source/)
 - [変更履歴](ChangeLog.md)

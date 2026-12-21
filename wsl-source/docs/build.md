@@ -25,4 +25,16 @@ MZ2500_HDD_IMAGE=/path/to/system.hdd sh ./run.sh
 
 メディアの交換には各ドライブのメニューを使います。IPLから起動し直すには **FILE → IPL Reset** またはステータスバーの **IPL** を押します。HDDのマウントと書き込み保護は、実行ファイルの隣に作られる `mz2500-sdl.ini` に保存されます。
 
-PICO FILE／MIDIの利用には対応する外部ヘルパーが必要です。ヘルパーを別途用意した場合は、`MZ2500_FILE_HELPER`／`MZ2500_MIDI_HELPER` に実行ファイルのパスを指定できます。
+### Linux用FILEヘルパー
+
+WSLのLinux側（ext4）に共有用ディレクトリを用意します。`/mnt/c` や `/mnt/d` はこのヘルパーでは使用できません。
+
+```sh
+cmake -S vendor/pico/file/native -B build/file -DMZFILE_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build/file --target mz2500_file_native_candidate --parallel
+export MZ2500_FILE_HELPER="$PWD/build/file/mz2500_file_native_candidate"
+mkdir -p "$HOME/mz-share"
+sh ./run.sh --host-root "$HOME/mz-share"
+```
+
+PICO MIDIには別途ヘルパーを用意し、`MZ2500_MIDI_HELPER` にパスを指定してください。
