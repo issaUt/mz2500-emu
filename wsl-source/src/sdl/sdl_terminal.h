@@ -484,18 +484,6 @@ public:
 #endif
                     continue;
                 }
-#ifndef __EMSCRIPTEN__
-                if (!slash_ime.active && event.key.keysym.scancode == SDL_SCANCODE_V &&
-                    (event.key.keysym.mod & KMOD_CTRL)) {
-                    if (!event.key.repeat) {
-                        char* data = SDL_GetClipboardText();
-                        const auto error = feed.start(data ? data : "");
-                        SDL_free(data);
-                        if (error) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,"Paste text",error,window);
-                    }
-                    continue;
-                }
-#endif
             }
             if(slash_ime.handle(window,event)){
                 refresh_window_title();
@@ -1126,7 +1114,7 @@ private:
                 choices[8] = feed.active() ? "Stop text input" : "Type text file...";
                 choices[11] = "Slow text input";
                 checked[11] = feed.slow;
-                choices[13] = separator;
+                choices[13] = "Paste clipboard";
                 choices[14] = "Debugger...";
                 choices[15] = separator;
                 choices[16] = "Save State...";
@@ -1713,6 +1701,16 @@ private:
                     if (!input.is_open() || input.bad()) { status = "Cannot read text file."; continue; }
                     data.resize(input.gcount());
                     if (const char* error = feed.start(data)) { status = error; continue; }
+                    break;
+                }
+                if (choice == 13) {
+                    if (slash_ime.active) { status = "Turn off Japanese IME first."; continue; }
+                    if (feed.active()) { status = "Text input in progress. Esc to stop."; continue; }
+                    char* text = SDL_GetClipboardText();
+                    const char* error = text ? feed.start(text) : "Cannot read clipboard.";
+                    SDL_free(text);
+                    if (error) { status = error; continue; }
+                    refresh_window_title();
                     break;
                 }
                 if (choice == 11) { feed.slow = !feed.slow; continue; }

@@ -182,6 +182,8 @@ Web版はCMT出力付近、Windows・WSL版はFILEメニューで設定します
 
 **FILE → Type text file** で半角英数字・記号・タブ・改行を含むテキストを入力できます。MZ側を英数小文字モードにしてください。入力を取りこぼす場合は **Slow text input** を選びます。
 
+Windows・WSL版では **FILE → Paste clipboard** でクリップボードのテキストを入力できます。Ctrl+V と Ctrl+Shift+V はMZ側に送られます。流し込みを中止するには Esc を押してください。
+
 slashの互換IOCSでは **Shift＋変換** で日本語入力を切り替えます。[日本語入力の使い方](IME.md)
 
 ### 画面倍率と全画面表示

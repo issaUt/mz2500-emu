@@ -45,6 +45,8 @@ Windows・Linuxの更新版FILEヘルパーでは、書き込みを許可して 
 
 短いプログラムなどを入力するには、MZ側を英数小文字モードにし、Windows・WSL版は **FILE → Type text file**、Web版は **テキスト入力** を選びます。半角英数字・記号・タブ・改行を含む64 KBまでのファイルを使用できます。Web版は貼り付けにも対応します。取りこぼす場合は低速入力を選択してください。
 
+Windows・WSL版では **FILE → Paste clipboard** でクリップボードのテキストを入力できます。Ctrl+V と Ctrl+Shift+V はMZ側に送られます。流し込みを中止するには Esc を押してください。
+
 slashの互換IOCSで日本語を入力する場合は、[日本語入力の使い方](IME.md) を参照してください。
 
 ## Web版
