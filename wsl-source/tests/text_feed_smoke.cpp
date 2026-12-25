@@ -7,6 +7,31 @@ static void check(bool ok) {
 }
 
 int main() {
+    SdlKeyboard keyboard;
+#ifndef _WIN32
+    keyboard.enable_wslg_workarounds(false);
+#endif
+    SDL_Event kana{};
+    kana.type = SDL_KEYDOWN;
+    kana.key.keysym.scancode = SDL_SCANCODE_INTERNATIONAL2;
+    kana.key.timestamp = 100;
+    keyboard.handle(kana);
+    check(keyboard.read(0x1b) == 0xf7);
+    // Missing release must not prevent a later press marked as a repeat.
+    for (int i = 0; i < 4; ++i) keyboard.begin_frame();
+    check(keyboard.read(0x1b) == 0xff);
+    kana.key.repeat = 1;
+    kana.key.timestamp = 160;
+    keyboard.handle(kana);
+    check(keyboard.read(0x1b) == 0xff);
+    kana.key.timestamp = 500;
+    keyboard.handle(kana);
+    check(keyboard.read(0x1b) == 0xf7);
+    kana.type = SDL_WINDOWEVENT;
+    kana.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+    keyboard.handle(kana);
+    check(keyboard.read(0x1b) == 0xff);
+
     TextFeed feed;
     check(feed.start("abc\x80") && !feed.active());
     check(feed.start(std::string(TextFeed::limit+1, 'x')) && !feed.active());

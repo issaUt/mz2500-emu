@@ -681,6 +681,8 @@
     const keyTransitions = [];
     const sampledKeys = new Set();
     // IOCS must see both edges of Kana, even for a single-frame tap.
+    let graphDown = false;
+    let graphHoldFrames = 0;
     let kanaHoldFrames = 0;
     const guestWebKeys = new Set();
     let flickEnabled = dockViewport.matches;
@@ -816,13 +818,14 @@
         refreshShiftLabels();
     }
     function releaseAllInput() {
+        graphDown = false;
         cancelFlick();
         const releases = new Set([...guestWebKeys, ...keyTransitions.filter(Boolean).map(Math.abs)]);
         for (const key of pressedKeytops.values()) releases.add(scancodes[key.codes[0]]);
         for (const code of latchedModifiers) releases.add(scancodes[code]);
         latchedModifiers.clear();
         const captures = [...pressedKeytops];
-        pressedKeytops.clear(); physicalKeys.clear(); keyTransitions.length = 0; kanaHoldFrames = 0; sampledKeys.clear();
+        pressedKeytops.clear(); physicalKeys.clear(); keyTransitions.length = 0; kanaHoldFrames = graphHoldFrames = 0; sampledKeys.clear();
         for (const scan of releases) keyTransitions.push(-scan);
         for (const [id,key] of captures) try { if (key.hasPointerCapture(id)) key.releasePointerCapture(id); } catch {}
         for (const key of new Set(keyboardKeys.values())) showKeytop(key);
@@ -971,6 +974,30 @@
         for (const key of new Set(keyboardKeys.values())) showKeytop(key);
         showPad();
     });
+    // Route left Alt through the same matrix as the on-screen GRAPH key.
+    // Native SDL events can otherwise press and release within a single frame.
+    function releaseGraph() {
+        if (!graphDown) return;
+        graphDown = false;
+        physicalKeys.delete("AltLeft");
+        showKeytop(keyboardKeys.get("AltLeft"));
+        keyTransitions.push(-scancodes.AltLeft);
+    }
+    screen.addEventListener("blur", releaseGraph);
+    for (const type of ["keydown", "keyup"]) {
+        window.addEventListener(type, event => {
+            if (!running || event.code !== "AltLeft" ||
+                (event.target !== screen && !(graphDown && type === "keyup"))) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (type === "keyup") return releaseGraph();
+            if (graphDown || event.repeat) return;
+            graphDown = true;
+            physicalKeys.add("AltLeft");
+            showKeytop(keyboardKeys.get("AltLeft"));
+            keyTransitions.push(scancodes.AltLeft);
+        }, true);
+    }
     // JIS IMEs may translate Kana to a mode key or deliver only keyup.
     const kanaNames = new Set(["KanaMode", "Lang3", "Lang4", "Hiragana", "Katakana", "HiraganaKatakana"]);
     let kanaDown = false;
@@ -1887,7 +1914,8 @@
             hasSasi = false;
             guestPads = guestJoyReads = 0;
             clearPad();
-            keyTransitions.length = 0; kanaHoldFrames = 0;
+            keyTransitions.length = 0; kanaHoldFrames = graphHoldFrames = 0;
+            graphDown = false;
             sampledKeys.clear();
             running = false;
             if (emmRequest) {
@@ -1992,13 +2020,16 @@
             if (next === 0) keyTransitions.shift();
             // A fast tap must remain down for at least one emulator frame.
             if (!next || sampledKeys.has(Math.abs(next)) ||
+                (graphHoldFrames && Math.abs(next) === scancodes.AltLeft) ||
                 (kanaHoldFrames && Math.abs(next) === scancodes.KanaMode)) {
+                if (graphHoldFrames) --graphHoldFrames;
                 if (kanaHoldFrames) --kanaHoldFrames;
                 sampledKeys.clear();
                 return 0;
             }
             sampledKeys.add(Math.abs(next));
             const transition = keyTransitions.shift();
+            if (transition === scancodes.AltLeft) graphHoldFrames = 3;
             if (Math.abs(transition) === scancodes.KanaMode) kanaHoldFrames = 4;
             if (transition > 0) guestWebKeys.add(transition); else guestWebKeys.delete(-transition);
             return transition;

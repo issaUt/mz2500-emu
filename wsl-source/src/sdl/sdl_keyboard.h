@@ -8,7 +8,7 @@ class SdlKeyboard {
 public:
     void enable_wslg_workarounds(bool wayland)
     {
-        wslg_kana = true;
+        pulse_kana = true;
         wslg_pause = wayland;
     }
 
@@ -49,10 +49,14 @@ public:
                 }
                 return;
             }
-            if (wslg_kana && (key == SDL_SCANCODE_INTERNATIONAL2 ||
+            if (pulse_kana && (key == SDL_SCANCODE_INTERNATIONAL2 ||
                 key == SDL_SCANCODE_LANG3 || key == SDL_SCANCODE_LANG4)) {
-                // WSLg can omit the release of the physical Kana key.
-                if (event.type == SDL_KEYDOWN && !event.key.repeat) {
+                // Windows and WSLg can omit the release of the physical Kana key.
+                if (event.type == SDL_KEYDOWN) {
+                    // A missing key-up can mark subsequent JIS presses as repeats.
+                    const bool send = !event.key.repeat || event.key.timestamp - last_kana_down >= 200;
+                    last_kana_down = event.key.timestamp;
+                    if (!send) return;
                     kana_shift_chord = pressed[SDL_SCANCODE_LSHIFT];
                     kana_delay = kana_shift_chord ? 2 : 0;
                     kana_frames = 4;
@@ -173,9 +177,14 @@ private:
     unsigned break_frames = 0;
     unsigned algo_frames = 0;
     unsigned kana_frames = 0;
+    Uint32 last_kana_down = 0;
     unsigned kana_delay = 0;
     bool kana_shift_chord = false;
-    bool wslg_kana = false;
+#if defined(_WIN32) && !defined(__EMSCRIPTEN__)
+    bool pulse_kana = true;
+#else
+    bool pulse_kana = false;
+#endif
     bool wslg_pause = false;
     unsigned pause_step = 0;
     Uint32 pause_started = 0;
