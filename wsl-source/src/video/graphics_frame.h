@@ -28,6 +28,8 @@ public:
     void write_register(std::uint8_t value)
     {
         const unsigned index = selected & 31;
+        // Rows counted in another scan mode do not match the new geometry.
+        if (index == 14 && value != regs[14]) tracked_rows = 0;
         regs[index] = value;
         if (index == 8 || index == 10) regs[index + 1] = 0;
         if (index == 5 && (value & 0xc0) == 0x80) {
@@ -40,6 +42,20 @@ public:
             clearing = true;
         }
         if (selected & 0x80) selected = (selected & 0xfc) | ((selected + 1) & 3);
+    }
+
+    // The row address is a counter. The controller loads it from SAD0 once, at
+    // the top of the picture, and from SAD2 on the row that equals SLN1; on any
+    // other row it adds one stride. The address stays put while the row is
+    // displayed, so a program may prepare SAD2 and SLN1 for the next row early.
+    // Call at the start of every displayed row, in order.
+    void begin_row(unsigned y)
+    {
+        if (y >= row_source.size() || (y && y != tracked_rows)) return;
+        const auto wrap = reg16(18, 0x7f);
+        row_source[y] = y == reg16(22, 1) ? reg16(20, 0x7f) :
+            y == 0 ? reg16(16, 0x7f) : advance_address(row_source[y - 1], bytes_per_row(), wrap);
+        tracked_rows = y + 1;
     }
 
     void complete_clear() { clearing = false; }
@@ -202,7 +218,8 @@ public:
             ? advance_address(reg16(16, 0x7f), first_y * row_bytes, wrap)
             : advance_address(reg16(20, 0x7f), (first_y - split) * row_bytes, wrap);
         for (unsigned y = first_y; y * pixel_height < to_y; ++y) {
-            if (y == split) source = reg16(20, 0x7f);
+            if (y < tracked_rows) source = row_source[y];
+            else if (y == split) source = reg16(20, 0x7f);
             const unsigned fine = y < split ? regs[15] & 7 : 0;
             const unsigned shift = two_pages ? 0 : fine * pixel_width;
             unsigned previous_address = 0;
@@ -302,6 +319,8 @@ public:
     {
         a(planes, regs, palette, palette4096, latch, selected, plane_mask, color_control,
             border_low, border_high, g16, clearing);
+        // States are taken between pictures: the next one counts afresh.
+        tracked_rows = 0;
     }
 
 private:
@@ -311,6 +330,12 @@ private:
     {
         const unsigned to_zero = start <= wrap ? wrap - start + 1 : 0x8000 - start;
         return bytes < to_zero ? start + bytes : (bytes - to_zero) % (wrap + 1);
+    }
+
+    unsigned bytes_per_row() const
+    {
+        const bool wide = regs[14] == 3 || regs[14] == 0x93 || (regs[14] & 0x7f) == 0x17;
+        return wide ? text_width / 8 : text_width / 16;
     }
 
     PlaneRange memory_planes(unsigned page, unsigned& offset) const
@@ -393,5 +418,7 @@ private:
     unsigned border_high = 0;
     bool g16 = false;
     bool clearing = false;
+    std::array<unsigned, text_height> row_source{};
+    unsigned tracked_rows = 0;
     const bool expansion_installed;
 };

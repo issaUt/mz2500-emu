@@ -8,6 +8,9 @@ class VideoTiming {
 public:
     static constexpr unsigned scanlines = 448;
     static constexpr unsigned chars_per_line = 108;
+    // The text CRTC counts from 34 lines before the picture: its usual window
+    // (34 to 434) opens and closes together with graphics lines 0 to 400.
+    static constexpr unsigned text_origin = 34;
 
     explicit VideoTiming(unsigned frame_clocks) : frame_clocks(frame_clocks) {}
 
@@ -21,8 +24,9 @@ public:
         line_start = clock;
         next_line = (line + 1) * frame_clocks / scanlines;
         // Hardware measurement: an equal start/end keeps F4h bit 0 low.
-        if (line == text.bottom) text_vblank = true;
-        else if (line == text.top) text_vblank = false;
+        const unsigned text_line = (line + text_origin) % scanlines;
+        if (text_line == text.bottom) text_vblank = true;
+        else if (text_line == text.top) text_vblank = false;
         if (line == graphics.bottom) graphics_vblank = true;
         else if (line == graphics.top) graphics_vblank = false;
         text_active = range(text.left, text.right, 0, 6);

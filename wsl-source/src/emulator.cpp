@@ -1284,13 +1284,20 @@ int main(int argc, char** argv)
 #ifdef MZ2500_SDL
         if (frame_clock == 0) raster_row_height = graphics.raster_row_height();
         if (timing.starts_line(frame_clock)) {
-            const auto window = graphics.display_window();
+            // GDEVS/GDEVE count picture rows, the beam counts scan lines: a row
+            // of a 200-line picture takes two of them.
+            auto window = graphics.display_window();
+            window.top = std::min(text_height, window.top * raster_row_height);
+            window.bottom = std::min(text_height, window.bottom * raster_row_height);
             timing.begin_line(frame_clock, {text_top, text_bottom, text_left, text_right}, window);
             if (timing.line == window.bottom) {
                 interrupts.crtc_blank_start();
                 graphics.complete_clear();
             } else if (timing.line == window.top) {
                 interrupts.crtc_blank_end();
+            }
+            if (timing.line < text_height && timing.line % raster_row_height == 0) {
+                graphics.begin_row(timing.line / raster_row_height);
             }
         }
 #else
@@ -1444,7 +1451,7 @@ int main(int argc, char** argv)
                 ime.last = SDL_GetTicks();
             }
 #endif
-            const auto result = terminal.frame(raster_text(tick), graphics, raster_row_height,
+            const auto result = terminal.frame(raster_text(tick), graphics,
                 frame_clocks, BootAudio::cpu_hz, mount_floppy, apply_setting
 #ifndef __EMSCRIPTEN__
                 , [&](const SDL_Event& event) { return debugger.handle(event); }
@@ -1854,9 +1861,9 @@ int main(int argc, char** argv)
                  port == 0xae || port == 0xf6 || port == 0xf7 ||
                  (port == 0xe8 && ((pio_port_a ^ value) & 0x20)) ||
                  (port == 0xc9 && ym_register == 0x0e))) {
-                const auto y = std::min(text_height, timing.line * raster_row_height);
+                const auto y = std::min(text_height, timing.line);
                 terminal.raster_until(raster_text(tick), graphics, y,
-                    y < text_height ? timing.raster_x(frame_clock) : 0, raster_row_height);
+                    y < text_height ? timing.raster_x(frame_clock) : 0);
             }
             if (write && port == 0xc8) ym_register = value;
 #endif

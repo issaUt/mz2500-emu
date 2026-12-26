@@ -434,17 +434,17 @@ public:
     bool uses_compatibility_tape_audio() const { return applied_boot_mode != 0 || compatibility_display != 0; }
 
     void raster_until(const RasterText& text, const GraphicsFrame& graphics,
-        unsigned until_y, unsigned until_x, unsigned row_height)
+        unsigned until_y, unsigned until_x)
     {
         if (frame_phase) return;
         if (until_y < raster_y || (until_y == raster_y && until_x <= raster_x)) return;
         if (!raster_x && !until_x) {
             paint_rows(rgb.data(), text, graphics, raster_y, until_y);
         } else {
-            const auto end_y = std::min(text_height, until_y + (until_x ? row_height : 0));
+            const auto end_y = std::min(text_height, until_y + (until_x ? 1 : 0));
             paint_rows(raster_scratch.data(), text, graphics, raster_y, end_y);
             for (unsigned y = raster_y; y < end_y; ++y) {
-                const auto first = y < raster_y + row_height ? raster_x : 0;
+                const auto first = y == raster_y ? raster_x : 0;
                 const auto end = y < until_y ? text_width : until_x;
                 const auto offset = (y * text_width + first) * 3;
                 if (end > first) {
@@ -457,7 +457,7 @@ public:
     }
 
     template<class MountFloppy, class ApplySetting>
-    int frame(const RasterText& text, const GraphicsFrame& graphics, unsigned row_height,
+    int frame(const RasterText& text, const GraphicsFrame& graphics,
         unsigned frame_clocks, unsigned cpu_hz, MountFloppy mount_floppy, ApplySetting apply_setting,
         const std::function<bool(const SDL_Event&)>& debugger_event = {}) {
         compatibility_display = text.compatibility_mode & 2 ? text.compatibility_mode : 0;
@@ -617,7 +617,7 @@ public:
         }
 #endif
         if (draw) {
-            raster_until(text, graphics, text_height, 0, row_height);
+            raster_until(text, graphics, text_height, 0);
             if (!present_frame(rgb.data())) return -1;
             execution_rate.presented();
         }
