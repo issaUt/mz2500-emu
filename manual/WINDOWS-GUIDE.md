@@ -1,4 +1,4 @@
-# MZ-2500 Emulator Core v0.1.5 Windows版 利用案内
+# MZ-2500 Emulator Core v0.1.6 Windows版 利用案内
 
 Coreのバージョンはウィンドウタイトルで確認できます。
 

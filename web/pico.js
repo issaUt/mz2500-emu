@@ -6,6 +6,7 @@
     const folderMode = document.querySelector("#pico-folder-mode");
     const folderClear = document.querySelector("#pico-folder-clear");
     const midiClear = document.querySelector("#pico-midi-clear");
+    const emmExpansion = document.querySelector("#emm-expansion");
     const folderSupported = typeof window.showDirectoryPicker === "function";
     const midiSupported = typeof navigator.requestMIDIAccess === "function";
     let folder;
@@ -19,7 +20,8 @@
     function showRunningStatus() {
         const share = folder ? folder.name : "未接続";
         const sound = midi ? `${outputs.filter(port => port.state === "connected").length}ポート` : "未接続";
-        document.querySelector("#slash-summary").textContent = `${shareDrive || "共有："}${share} / MIDI：${sound}`;
+        document.querySelector("#slash-summary").textContent = `${shareDrive || "共有："}${share} / MIDI：${sound} / EMM：${emmExpansion.checked ? "1 MB" : "640 KB"}`;
+        emmExpansion.disabled = setupLocked || configuring;
         folderButton.disabled = setupLocked || configuring || !folderSupported;
         folderMode.disabled = setupLocked || configuring;
         folderClear.disabled = setupLocked || configuring || !folder;
@@ -558,6 +560,7 @@
         },
         panicMidi,
     };
+    emmExpansion.addEventListener("change", showRunningStatus);
     showRunningStatus();
     window.addEventListener("pagehide", panicMidi);
 })();

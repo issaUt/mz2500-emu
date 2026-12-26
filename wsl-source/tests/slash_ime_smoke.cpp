@@ -85,5 +85,21 @@ int main(){
     check(ime.handle(nullptr,key)&&ime.handle(nullptr,commit));
     ram[0x348]=0;ram[0x349]=0x60;ram[0x34a]=4;
     select();check(!ime.handle(nullptr,key)&&!ime.active&&ime.bytes.empty());
+    ram[0x348]=0x3b;ram[0x349]=ram[0x34a]=0;
+    select();
+    ram[0x2452]=ram[0x2453]=0xc0;
+    ime.bytes={0x49,0x82,0xa0};
+    check(ime.enqueue_keyboard(ram,false)==0&&ime.bytes.size()==3&&ram[0x2452]==0xc0);
+    check(ime.enqueue_keyboard(ram,true)==3&&ime.bytes.empty());
+    check(ram[0x2452]==0xc6&&ram[0x2453]==0xc0);
+    check(ram[0x8c1]==0&&ram[0x8c2]==0x49&&ram[0x8c3]==0&&ram[0x8c4]==0x82&&ram[0x8c6]==0xa0);
+    ram[0x2452]=0xfe;ram[0x2453]=0xc0;ime.bytes={0x41,0x42};
+    check(ime.enqueue_keyboard(ram,true)==0&&ime.bytes.size()==2);
+    ram[0x2453]=0xc2;
+    check(ime.enqueue_keyboard(ram,true)==1&&ime.bytes.size()==1&&ram[0x8ff]==0&&ram[0x8c0]==0x41&&ram[0x2452]==0xc0);
+    ram[0x2452]=0xc1;
+    check(ime.enqueue_keyboard(ram,true)==0&&ime.bytes.size()==1);
+    ram[0x348]=0;
+    check(ime.enqueue_keyboard(ram,true)==0&&ime.bytes.size()==1);
     std::cout<<"Shift+Convert, CP932 INKEY, empty Enter, conversion and M25 handover OK\n";
 }

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="mz2500-wasm-sha256" content="a76ea85e4b1b8edd7b009baf6ae574bfea01e027d61b457050b090881d7c6be1">
+  <meta name="mz2500-wasm-sha256" content="7d26b1d0f2ad5f301b2e2ae68151cd6ee9b759e752c3c562b28cbec435d77809">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MZ-2500 Web</title>
   <style>
@@ -67,6 +67,21 @@
     button:disabled { opacity: .5; }
     .rom-row { display: grid; grid-template-columns: 1.25em minmax(0, 1fr) auto; align-items: center; gap: 6px; margin-bottom: 6px; }
     .rom-row button { padding: 3px 8px; }
+    #slash-boot > summary, #boot-media-settings > summary { cursor:pointer; }
+    #slash-boot > summary { font-weight:600; }
+    #boot-media-settings { margin-top:14px; }
+    #boot-media-settings .boot-media { margin:10px 0; }
+    #boot-media-summary { display:block; margin-top:3px; color:#b8dbf8; font-size:.8rem; font-weight:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #rom-settings { margin-bottom:12px; }
+    #rom-settings > summary { cursor:pointer; }
+    #rom-settings[open] > summary { margin-bottom:10px; }
+    #rom-summary { display:block; margin-top:3px; color:#b8dbf8; font-size:.8rem; font-weight:normal; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .primary-rom-row { grid-template-columns:1.25em minmax(0,1fr); align-items:start; row-gap:5px; margin-bottom:12px; }
+    .primary-rom-row .rom-state { grid-column:1; grid-row:1; }
+    .primary-rom-row .required-name { grid-column:2; grid-row:1; display:flex; align-items:baseline; gap:6px; min-width:0; }
+    .primary-rom-row .rom-title { flex:none; white-space:nowrap; }
+    .primary-rom-row .rom-file { min-width:0; margin-left:0; }
+    .primary-rom-row .rom-actions { grid-column:2; grid-row:2; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
     .rom-state { text-align: center; }
     .boot-media { margin: 1em 0; }
     .required-name { color: #9ce6a8; }
@@ -75,6 +90,13 @@
     .boot-help { font-size: .875rem; }
     .machine-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
     .machine-actions.media-actions { margin-top: 6px; }
+    #fd-tools { display: contents; }
+    #screen-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:6px; margin-top:6px; }
+    #screen-tools #ime-bar { grid-column:1; align-items:flex-start; min-width:0; margin-top:0; }
+    #screen-actions { grid-column:2; margin:0; justify-self:end; justify-content:flex-end; max-width:18em; }
+    #mouse-capture-status { flex-basis:100%; font-size:.8rem; text-align:right; overflow-wrap:anywhere; }
+    #mouse-capture-status:empty { display:none; }
+    body.controls-docked #screen-actions { display: none; }
     #emm-panel { margin-top: 14px; }
     #emm-panel .machine-actions { margin-top: 6px; }
     #emm-file { max-width: 100%; }
@@ -414,14 +436,20 @@
 
   <section id="workspace-emulator" class="workspace-panel">
 
-  <h1>MZ-2500 Web <small class="web-version">Web v0.1.6 <span id="core-version" hidden></span></small> <label id="tablet-layout-control" class="layout-switch"><span>通常</span><input id="tablet-layout-toggle" type="checkbox" role="switch" aria-label="タブレット表示"><span>タブレット</span></label></h1>
+  <h1>MZ-2500 Web <small class="web-version">Web v0.1.7 <span id="core-version" hidden></span> <span id="ipl-revision" aria-live="polite"> / IPL: 未設定</span></small> <label id="tablet-layout-control" class="layout-switch"><span>通常</span><input id="tablet-layout-toggle" type="checkbox" role="switch" aria-label="タブレット表示"><span>タブレット</span></label></h1>
   <main>
     <div class="emulator-screen">
       <canvas id="canvas" width="640" height="448" tabindex="0" aria-label="MZ-2500の画面"></canvas>
-      <div id="ime-bar" hidden>
-        <button id="ime-toggle" type="button" aria-pressed="false" title="Shift＋変換">日本語入力</button>
-        <input id="ime-text" type="text" lang="ja" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="IME確定／英数字はEnterで送信" aria-label="slash 日本語入力" hidden>
-        <span id="ime-error" role="status"></span>
+      <div id="screen-tools">
+        <div id="ime-bar" hidden>
+          <button id="ime-toggle" type="button" aria-pressed="false" title="Shift＋変換">日本語入力</button>
+          <input id="ime-text" type="text" lang="ja" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="変換確定後、Enterで送信" aria-label="slash 日本語入力" hidden>
+          <span id="ime-error" role="status"></span>
+        </div>
+        <div id="screen-actions" class="machine-actions" hidden>
+          <button id="mouse-capture" type="button" disabled title="Ctrl＋Enterで切替、Escで解除">マウス操作</button>
+          <span id="mouse-capture-status" role="status" aria-live="polite"></span>
+        </div>
       </div>
       <div class="audio-controls" role="group" aria-label="音量と実行速度">
         <label>全体音量 <input id="master-volume" type="range" min="0" max="100" value="100"><output for="master-volume">100%</output></label>
@@ -478,13 +506,17 @@
           </label>
           <button id="start" disabled>起動</button>
         </div>
-        <div class="rom-row"><span id="ipl-state" class="rom-state"></span><span class="required-name">IPL ROM<span class="rom-file" id="ipl-path" hidden></span></span><button id="ipl-choose" type="button" aria-label="IPL ROMを参照">参照</button><input id="ipl" type="file" accept=".rom,.bin" hidden></div>
-        <div class="rom-row"><span id="kanji-state" class="rom-state"></span><span class="required-name">漢字ROM<span class="rom-file" id="kanji-path" hidden></span></span><button id="kanji-choose" type="button" aria-label="漢字ROMを参照">参照</button><input id="kanji" type="file" accept=".rom,.bin" hidden></div>
+        <details id="rom-settings">
+          <summary>ROM設定<small id="rom-summary" aria-live="polite">読み込み中</small></summary>
+        <div class="rom-row primary-rom-row"><span id="ipl-state" class="rom-state"></span><span class="required-name"><span class="rom-title">IPL ROM</span><span class="rom-file" id="ipl-path" hidden></span></span><button id="ipl-choose" type="button" aria-label="IPL ROMを参照">参照</button><input id="ipl" type="file" accept=".rom,.bin" hidden></div>
+        <div class="rom-row primary-rom-row"><span id="kanji-state" class="rom-state"></span><span class="required-name"><span class="rom-title">KANJI ROM</span><span class="rom-file" id="kanji-path" hidden></span></span><button id="kanji-choose" type="button" aria-label="漢字ROMを参照">参照</button><input id="kanji" type="file" accept=".rom,.bin" hidden></div>
         <div class="rom-row"><span id="dict-state" class="rom-state"></span><span>辞書ROM<span class="rom-file" id="dict-path" hidden></span></span><button id="dict-choose" type="button" aria-label="辞書ROMを参照">参照</button><input id="dict" type="file" accept=".rom,.bin" hidden></div>
         <div class="rom-row"><span id="boot-sasi-state" class="rom-state"></span><span>SASI ROM<span class="rom-file" id="boot-sasi-path" hidden></span></span><span><button id="boot-sasi-clear" type="button" aria-label="SASI ROMを解除" disabled>解除</button> <button id="boot-sasi-choose" type="button" aria-label="HDD用SASI ROMを参照">参照</button></span><input id="boot-sasi" type="file" accept=".rom,.bin" hidden></div>
         <div class="boot-help">IPL ROMと漢字ROMは必須です。</div>
-        <div id="slash-boot" hidden>
-          <strong>slash起動セット（4000H版 0.31）</strong>
+        <p class="boot-help" id="rom-privacy">選択したROMイメージはブラウザ内で読み込み、サーバーには送信しません。次回起動用のデータは、この端末のブラウザ内に保存します。</p>
+        </details>
+        <details id="slash-boot" hidden>
+          <summary>slash起動用メディア新規設定</summary>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
             <button type="button" id="slash-fd" hidden>FD版をセット</button>
             <button type="button" id="slash-hd" hidden>HDD版をセット</button>
@@ -492,7 +524,9 @@
           <label id="slash-copy-option" hidden><input id="slash-copy" type="checkbox"> 作業用コピーをフォルダに保存</label>
           <div class="boot-help"><a href="https://github.com/issaUt/slash-mz2500/releases/download/v0.29/slash-0.29-6000h.zip">6000H版（BASIC起動用）をダウンロード</a></div>
           <div class="boot-help" id="slash-info" role="status"></div>
-        </div>
+        </details>
+        <details id="boot-media-settings">
+          <summary>メディアマウント設定<small id="boot-media-summary" aria-live="polite">メディア未選択</small></summary>
         <div class="boot-media">
           <div class="rom-row"><span id="disk-state" class="rom-state"></span><span>FD1（任意）</span><span><button id="disk-clear" type="button" aria-label="FD1を解除" disabled>解除</button> <button id="disk-choose" type="button" aria-label="FD1のD88を参照">参照</button></span><input id="disk" type="file" accept=".d88" hidden></div>
           <div class="boot-help media-path" id="disk-path" hidden></div>
@@ -502,8 +536,8 @@
           <div class="rom-row"><span id="boot-hdd-state" class="rom-state"></span><span>HD1（任意）</span><span><button id="boot-hdd-clear" type="button" aria-label="HD1を解除" disabled>解除</button> <button id="boot-hdd-choose" type="button" aria-label="HD1のHDDイメージを参照">参照</button></span><input id="boot-hdd" type="file" accept=".hdd,.img" hidden></div>
           <div class="boot-help media-path" id="boot-hdd-path" hidden></div>
         </div>
-        <p><label><input id="emm-expansion" type="checkbox"> EMM 1 MB Expansion</label></p>
         <p id="boot-media-help" class="boot-help">FD・HD・CMTは起動後にもセットできます。</p>
+        </details>
       </div>
       <fieldset id="mount" hidden>
         <legend id="running-boot-mode" aria-live="polite"></legend>
@@ -533,11 +567,11 @@
         </details>
         <div class="machine-actions media-actions">
           <button id="choose-media" type="button" disabled>新しいイメージを選ぶ</button>
-        </div>
-        <div class="machine-actions media-actions" id="fd-tools" hidden>
-          <button id="new-fd" type="button">新規D88</button>
-          <button id="download-fd" type="button" hidden>D88をダウンロード</button>
-          <button id="eject-fd" type="button" hidden>取り出す</button>
+          <span id="fd-tools" hidden>
+            <button id="new-fd" type="button">新規D88</button>
+            <button id="download-fd" type="button" hidden>D88をダウンロード</button>
+            <button id="eject-fd" type="button" hidden>取り出す</button>
+          </span>
         </div>
         <input id="media-file" type="file" accept=".d88" hidden>
         <p id="hdd-rom-required" class="boot-help" hidden>起動設定でSASI ROMを指定してください。</p>
@@ -549,8 +583,6 @@
           <button id="feed-stop" type="button" hidden>入力中止</button>
           <button id="save-screenshot" type="button">PNG保存</button>
           <button id="copy-screenshot" type="button">画像をコピー</button>
-          <button id="mouse-capture" type="button" disabled title="Ctrl＋Enterで切替、Escで解除">マウス操作</button>
-          <span id="mouse-capture-status" role="status" aria-live="polite"></span>
         </div>
         <output id="media-save-status" class="boot-help" aria-live="polite">変更はありません。</output>
         <details id="serial-panel">
@@ -597,6 +629,7 @@
           <div class="slash-service-heading"><span>MIDI</span><button id="pico-midi" type="button">MIDI許可</button><button id="pico-midi-clear" type="button" disabled>解除</button></div>
           <output id="pico-midi-status" class="boot-help" aria-live="polite" hidden></output>
         </div>
+        <div class="slash-service"><label style="margin-bottom:0"><input id="emm-expansion" type="checkbox"> EMM 1 MB拡張</label></div>
         <p id="slash-setup-help" class="boot-help"></p>
       </details>
       <p id="status" role="status">実行環境を読み込み中です。</p>
@@ -653,10 +686,11 @@
   <script defer src="emm-fs.js?v=c2920383fe9a9dd83ab16c8c6260e85fbba964be8937c95208f182d43e4f742f"></script>
   <script defer src="media-storage.js?v=4524bbbf5672bf822fdc6d4cc908954492c92aacf4dc1bac9a4f3e8969126b10"></script>
   <script defer src="serial.js?v=181a03583681184dc203badabce0f148c3fc7b99eecdcd81319d5e9518130b83"></script>
-  <script defer src="pico.js?v=62d5db4b1c1eae5b866096f7fe5b6102b88b09c2fbabb0cfea04ab9543accca5"></script>
+  <script defer src="pico.js?v=879b1c20c08de22c8494a2d1ec64cb2928124d4cb2c130ccd14fdb0efe3a7219"></script>
   <script defer src="slash-boot.js?v=de7dae2e50d1b48a4d865b12b977dc7403b386c4b797f15246baa6be30593f07"></script>
-  <script defer src="launcher.js?v=bdb6be86962c3428ffe2525b4519b5926902a950837d0c06d6b0815fd7de8f93"></script>
-  <script defer src="mz2500_sdl.js?v=39cd936ee158cae38b44c522754f98f2c55119374d8370f1a970a091c619f48b"></script>
+  <script defer src="rom-info.js?v=bd4576b043784812d82916a3511ce0b41183df828dee5a6a755beff3c57f26fd"></script>
+  <script defer src="launcher.js?v=e53b760072c1797ca6ae69b21461f101046888bb1635777f17717b52a1c13c53"></script>
+  <script defer src="mz2500_sdl.js?v=afa656f1bc12e74f2352f8a0fcefd6212e86a1e358588019edee2d9f32d8e08c"></script>
 
   <dialog class="fd-dialog" id="create-fd">
     <form method="dialog">

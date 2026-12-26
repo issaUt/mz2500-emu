@@ -14,7 +14,7 @@ ho-oginoさんの開発されている SLANGクロスコンパイラと シャ�
 
 今後は、SLANGやBASIC-M25向けのコンパイラ、MMLコンパイラ、画像変換などのツールから、生成したデータをエミュレータで試すまでの手順をつなげていく予定です。
 
-## Core v0.1.5 / Web v0.1.6
+## Core v0.1.6 / Web v0.1.7
 
 | 版 | 配布内容 |
 | --- | --- |
@@ -22,7 +22,16 @@ ho-oginoさんの開発されている SLANGクロスコンパイラと シャ�
 | Windows | 実行用ZIP。展開後に `mz2500_sdl.exe` をダブルクリックして起動します。 [Windows利用案内](manual/WINDOWS-GUIDE.md) |
 | WSL | SDL版のソースとビルド手順。 [WSLビルド手順](manual/WSL-BUILD.md) |
 
-起動に必要なIPL ROMと漢字ROM、および使いたいディスクやテープのイメージは各自で用意してください。
+Web版には互換IPL ROMと互換フォントROMを同梱しています。Windows・WSL版にはROMを同梱していないため、IPL ROM・漢字ROMと、使いたいメディアのイメージを用意してください。
+
+## 互換ROMについて
+
+互換IPL ROMはクリーンルーム方式で開発したものです。他のエミュレータでの動作は保証できないため、当面はWeb版に組み込む形で提供し、ROM単体の配布やSDL版への内蔵は行いません。互換フォントの出典・利用条件は[Web版の依存物告知](web/THIRD-PARTY.md#web版の互換rom)に記載しています。
+
+ROM未指定時は内蔵互換ROMを使用します。「ROM設定」を開き、「参照」で別の互換ROMや利用者所有のROMを指定できます。IPLとフォントは独立して差し替え可能で、各項目の「内蔵互換ROM」で戻せます。選択したROMはブラウザ内で読み込み、サーバーへ送信しません。
+
+互換IPLの版情報は `IPLC: r630` または `IPLC: 0.1.630` のように表示します。フォントはファイル名で確認できます。内蔵ROMでslashのFD版を起動でき、HDD版を使う場合は別途SASI ROMの指定が必要です。
+
 
 ## 謝辞
 
@@ -35,6 +44,6 @@ Web版開発のきっかけをくださったho-oginoさん、実機の挙動を
 ## 公開リンク
 
 - [Web版を開く](https://issaut.github.io/mz2500-emu/web/)
-- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.5-r4)
+- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.6)
 - [WSL向けSDL版ソース](wsl-source/)
 - [変更履歴](ChangeLog.md)

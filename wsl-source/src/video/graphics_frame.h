@@ -32,6 +32,18 @@ public:
         if (index == 14 && value != regs[14]) tracked_rows = 0;
         regs[index] = value;
         if (index == 8 || index == 10) regs[index + 1] = 0;
+        // A match prepared before the row clears its counter in begin_row.
+        // A match changed during the row combines SAD2 with that row's
+        // original counter. Recombine from the original value on each byte
+        // write: intermediate SAD2 values must not accumulate extra bits.
+        if (index >= 20 && index <= 23 && tracked_rows) {
+            const auto row = tracked_rows - 1;
+            if (reg16(22, 1) == row) {
+                row_source[row] = row_base[row] | reg16(20, 0x7f);
+                fixed_region = true;
+                row_fixed[row] = true;
+            }
+        }
         if (index == 5 && (value & 0xc0) == 0x80) {
             const auto mode = regs[14];
             const unsigned size = mode == 3 || (mode & 4) ? 0x4000 : 0x8000;
@@ -52,9 +64,13 @@ public:
     void begin_row(unsigned y)
     {
         if (y >= row_source.size() || (y && y != tracked_rows)) return;
+        if (y == 0) fixed_region = false;
+        if (y == reg16(22, 1)) fixed_region = true;
+        row_fixed[y] = fixed_region;
         const auto wrap = reg16(18, 0x7f);
         row_source[y] = y == reg16(22, 1) ? reg16(20, 0x7f) :
             y == 0 ? reg16(16, 0x7f) : advance_address(row_source[y - 1], bytes_per_row(), wrap);
+        row_base[y] = y == reg16(22, 1) ? 0 : row_source[y];
         tracked_rows = y + 1;
     }
 
@@ -220,7 +236,11 @@ public:
         for (unsigned y = first_y; y * pixel_height < to_y; ++y) {
             if (y < tracked_rows) source = row_source[y];
             else if (y == split) source = reg16(20, 0x7f);
-            const unsigned fine = y < split ? regs[15] & 7 : 0;
+            // In the two-page mode only Page0/2 has dot scrolling. Once the
+            // fixed region has begun, moving SLN1 ahead of the beam does not
+            // turn that scroll back on (real-machine RFGATE measurement).
+            const bool scrollable = two_pages && y < tracked_rows ? !row_fixed[y] : y < split;
+            const unsigned fine = scrollable ? regs[15] & 7 : 0;
             const unsigned shift = two_pages ? 0 : fine * pixel_width;
             unsigned previous_address = 0;
             for (unsigned x = 0; x < row_bytes; ++x) {
@@ -321,6 +341,7 @@ public:
             border_low, border_high, g16, clearing);
         // States are taken between pictures: the next one counts afresh.
         tracked_rows = 0;
+        fixed_region = false;
     }
 
 private:
@@ -419,6 +440,9 @@ private:
     bool g16 = false;
     bool clearing = false;
     std::array<unsigned, text_height> row_source{};
+    std::array<unsigned, text_height> row_base{};
+    std::array<bool, text_height> row_fixed{};
+    bool fixed_region = false;
     unsigned tracked_rows = 0;
     const bool expansion_installed;
 };

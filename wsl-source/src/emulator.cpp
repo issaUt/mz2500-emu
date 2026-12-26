@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "devices/boot_audio.h"
+#include "core/ipl_revision.h"
 #ifdef MZ2500_SDL
 #include "devices/serial_sio.h"
 struct LocalSerialTransport {bool connected()const{return false;}unsigned generation()const{return 0;}int receive(){return -1;}void send(unsigned){}bool writable()const{return true;}unsigned signals()const{return 0;}void clear_receive(){}bool configure(unsigned,unsigned,unsigned,unsigned,bool,bool,bool){return false;}};
@@ -439,6 +440,9 @@ int main(int argc, char** argv)
     }
 #endif
     const auto rom_path = std::filesystem::u8path(argv[1]);
+#ifdef MZ2500_SDL
+    terminal.set_ipl_revision({});
+#endif
     const auto rom = load(rom_path);
     if (rom.size() != 32768) {
 #ifdef MZ2500_SDL
@@ -449,6 +453,7 @@ int main(int argc, char** argv)
 #endif
     }
 #ifdef MZ2500_SDL
+    terminal.set_ipl_revision(ipl_revision(rom.data(), rom.size()));
     std::array<std::vector<std::uint8_t>, 4> images;
 #ifdef __EMSCRIPTEN__
     const auto update_web_floppy_name = [&](unsigned drive) {
@@ -870,8 +875,8 @@ int main(int argc, char** argv)
     };
     print_map(map);
 #ifdef MZ2500_SDL
-    // Round the 55.49 Hz frame period to the nearest 6 MHz CPU clock.
-    constexpr unsigned frame_clocks = (BootAudio::cpu_hz * 100 + 5549 / 2) / 5549;
+    // Use the measured reference period rather than a rounded FPS label.
+    constexpr unsigned frame_clocks = VideoTiming::reference_frame_clocks;
     unsigned cpu_phase = 0;
 #else
     constexpr unsigned frame_clocks = 100000;
@@ -1450,6 +1455,7 @@ int main(int argc, char** argv)
                 ime.bytes.insert(ime.bytes.end(), input.begin(), input.begin() + count);
                 ime.last = SDL_GetTicks();
             }
+            ime.enqueue_keyboard(ram, cpu.iff1 != 0);
 #endif
             const auto result = terminal.frame(raster_text(tick), graphics,
                 frame_clocks, BootAudio::cpu_hz, mount_floppy, apply_setting

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "roms": {
+    "ipl": {
+      "url": "roms/compat/IPL_COMPAT.ROM",
+      "name": "IPL_COMPAT.ROM"
+    },
+    "kanji": {
+      "url": "roms/compat/KANJI_COMPAT.ROM",
+      "name": "KANJI_COMPAT.ROM"
+    }
+  }
+}

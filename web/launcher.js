@@ -201,6 +201,7 @@
         if(state!=="running")releaseAllInput();
         mouseControlEnabled=state==="running";
         mouseCaptureButton.disabled=!mouseControlEnabled;
+        document.querySelector("#screen-actions").hidden=state==="idle";
         if(!mouseControlEnabled)setMouseCapture(false);
         updateMouseCapture();
         paused = state === "paused";
@@ -330,6 +331,7 @@
         updateStart();
     });
     const emmExpansion = document.querySelector("#emm-expansion");
+    emmExpansion.addEventListener("change", updateStart);
     const start = document.querySelector("#start");
     const status = document.querySelector("#status");
     const mount = document.querySelector("#mount");
@@ -1052,7 +1054,7 @@
     const hddRomRequired = document.querySelector("#hdd-rom-required");
     const media = [
         { id: "ipl", label: "IPL ROM", path: "/IPL.ROM", valid: size => size === 32768 },
-        { id: "kanji", label: "漢字ROM", path: "/KANJI.ROM", valid: size => size >= 262144 },
+        { id: "kanji", label: "漢字ROM", path: "/KANJI.ROM", valid: size => size === 262144 },
         { id: "boot-sasi", label: "SASI ROM", path: "/SASI.ROM", optional: true, valid: size => size === 32768 },
         { id: "dict", label: "辞書ROM", path: "/DICT.ROM", optional: true, valid: size => size === 262144 },
         { id: "disk", label: "FD1のD88", path: "/FD1.D88", slot: 1, optional: true, valid: size => size >= 0x2b0 },
@@ -1357,6 +1359,14 @@
 
     let creatingDisk = false;
     function updateStart() {
+        if (!running) {
+            const ipl = media.find(item => item.id === "ipl");
+            const revision = ipl.bytes && window.readIplRevision(ipl.bytes);
+            document.querySelector("#ipl-revision").textContent =
+                ipl.loading ? " / IPL: 読み込み中" : !ipl.bytes ? " / IPL: 未設定" :
+                revision ? " / IPLC: " + revision.slice(11) : " / IPL: リビジョン不明";
+        }
+
         for (const item of media) {
             const indicator = document.getElementById(`${item.id}-state`);
             indicator.textContent = item.bytes ? "☑" : item.error ? "×" : item.loading ? "…" : "☐";
@@ -1371,6 +1381,21 @@
                 }
             }
         }
+        const romSummary = document.querySelector("#rom-summary");
+        const selectedRoms = media.filter(item => !item.slot && (!item.optional || item.bytes || item.loading || item.error));
+        romSummary.textContent = selectedRoms.map(item => {
+            const label = item.id === "ipl" ? "IPL" : item.id === "kanji" ? "KANJI" : item.label;
+            return label + ": " + (item.loading ? "読み込み中" : item.error ? "エラー" : item.bytes ? item.name : "未設定");
+        }).join(" / ");
+        romSummary.title = romSummary.textContent;
+        if (selectedRoms.some(item => item.error)) document.querySelector("#rom-settings").open = true;
+        const mediaSummary = document.querySelector("#boot-media-summary");
+        const bootMedia = media.filter(item => [1,2,5,7].includes(item.slot) && (item.bytes || item.loading || item.error));
+        const labels = {1:"FD1",2:"FD2",5:"HD1",7:"CMT"};
+        const mediaNames = bootMedia.map(item => labels[item.slot] + ": " + (item.loading ? "読み込み中" : item.error ? "エラー" : item.name));
+        mediaSummary.textContent = mediaNames.length ? mediaNames.join(" / ") : "メディア未選択";
+        mediaSummary.title = mediaSummary.textContent;
+        if (bootMedia.some(item => item.error)) document.querySelector("#boot-media-settings").open = true;
         for (const [item, button] of clearButtons) {
             button.disabled = creatingDisk || (!item.bytes && !item.loading && !item.error);
         }
@@ -1577,13 +1602,11 @@
     });
     imeToggle.addEventListener("click", toggleIme);
     imeText.addEventListener("compositionstart", () => { composing = true; clearTimeout(imeTimer); });
-    imeText.addEventListener("compositionend", event => {
+    imeText.addEventListener("compositionend", () => {
         composing = false;
-        // Safari and Chrome differ in the order of the final input and compositionend.
         clearTimeout(imeTimer);
-        if (event.data) imeTimer = setTimeout(() => {
-            if (document.activeElement === imeText && document.hasFocus()) submitIme();
-        }, 0);
+        // Conversion confirmation only commits to the HTML input.
+        // A subsequent Enter explicitly submits the confirmed text to the guest.
     });
     imeText.addEventListener("input", event => {
         imeError.textContent = "";
@@ -1707,6 +1730,10 @@
     feedStop.onclick = () => { stopFeed = true; screen.focus(); };
 
     window.Module = {
+        iplRevision(revision) {
+            document.querySelector("#ipl-revision").textContent =
+                revision ? " / IPLC: " + revision.slice(11) : " / IPL: リビジョン不明";
+        },
         feedRequest() {
             if (stopFeed) { stopFeed = false; feedBytes = undefined; return -1; }
             return feedBytes?.length || 0;
@@ -1850,7 +1877,7 @@
             return window.confirm("EMMを" + size + "に変更しますか？次のIPLリセットで通常EMMの全データが消えます。共有用EMMは保持されます。");
         },
         emmExpansion() { return emmExpansion.checked ? 1 : 0; },
-        setEmmExpansion(enabled) { emmExpansion.checked = Boolean(enabled); },
+        setEmmExpansion(enabled) { emmExpansion.checked = Boolean(enabled); emmExpansion.dispatchEvent(new Event("change")); },
         mountedMediaName(target) { return mounted.get(target)?.name ?? ""; },
         menuResetPending() { return pending?.slot >= 8; },
         mediaEjected(target) {
@@ -2149,13 +2176,71 @@
         });
     }
 
+    // Optional distribution manifest. User selections always take priority.
+    const bundledRoms = fetch("compatible-roms.json", {cache:"no-store"}).then(async r => {
+        if (!r.ok) throw new Error("互換ROMの設定を読み込めません");
+        const m = await r.json();
+        if (m.version !== 1 || !m.roms || typeof m.roms !== "object") throw new Error("互換ROMの設定が不正です");
+        return m.roms;
+    });
+    bundledRoms.catch(() => {});
+    const compatibleHelp = document.createElement("p");
+    compatibleHelp.id = "compatible-rom-help";
+    compatibleHelp.className = "boot-help";
+    compatibleHelp.hidden = true;
+    compatibleHelp.textContent = "未指定時は内蔵互換ROMを使用します。「参照」で別のROMを選べます。";
+    document.querySelector("#rom-privacy").before(compatibleHelp);
+    bundledRoms.then(entries => { compatibleHelp.hidden = !entries.ipl && !entries.kanji; }).catch(() => {});
+
+    async function useBundledRom(item) {
+        if (!["ipl","kanji"].includes(item.id) || item.selectionChanged || running) return;
+        item.loading = true;
+        updateStart();
+        try {
+            const entries = await bundledRoms;
+            const entry = entries[item.id];
+            if (!entry) return;
+            const url = new URL(entry.url, location.href);
+            if (!["http:","https:"].includes(url.protocol) || !entry.name)
+                throw new Error("互換ROMの設定が不正です");
+            const response = await fetch(url, {cache:"no-store"});
+            if (!response.ok) throw new Error("互換ROMを読み込めません");
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            if (!item.valid(bytes.length)) throw new Error("互換ROMのサイズが不正です");
+            if (item.selectionChanged || running) return;
+            item.bytes = bytes;
+            item.name = entry.name;
+        } catch (error) {
+            if (!item.selectionChanged && !running) item.error = error.message;
+        } finally {
+            if (!item.selectionChanged && !running) {item.loading = false;updateStart();}
+        }
+    }
+    for (const item of roms.filter(r=>["ipl","kanji"].includes(r.id))) {
+        const button = document.createElement("button");
+        button.type = "button";button.id = item.id + "-bundled";button.textContent = "内蔵互換ROM";
+        button.hidden = true;
+        const choose=document.getElementById(item.id+"-choose");
+        const actions=document.createElement("span");actions.className="rom-actions";choose.before(actions);
+        actions.append(button," ",choose);
+        bundledRoms.then(entries=>{button.hidden=!entries[item.id];}).catch(()=>{});
+        button.addEventListener("click",async()=>{
+            if (running) return;
+            document.getElementById(item.id).value="";
+            item.selectionChanged=false;item.selectedFile=undefined;
+            item.bytes=item.name=item.error=undefined;
+            await saveSelection(item);
+            await useBundledRom(item);
+        });
+    }
     romStore.then(db => {
         const store = db.transaction("roms", "readonly").objectStore("roms");
         for (const item of [...roms, bootHdd]) {
             const request = store.get(item.id);
             request.onsuccess = async () => {
                 const saved = request.result;
-                if (item.selectionChanged || running || recoveringMedia || !saved || (creatingDisk && item === bootHdd)) return;
+                if (item.selectionChanged || running || recoveringMedia || (creatingDisk && item === bootHdd)) return;
+                if (!saved) { await useBundledRom(item); return; }
                 item.loading = true;
                 updateStart();
                 try {
@@ -2180,6 +2265,7 @@
         }
     }).catch(() => {
         storageUnavailable = true;
+        for (const item of roms) useBundledRom(item);
         updateStart();
     });
     updateStart();
@@ -2233,6 +2319,7 @@
             const args = ["/IPL.ROM", mounted.get(1)?.path ?? "", "/KANJI.ROM"];
             if (mounted.has(5)) args.push("--hdd", mounted.get(5).path, "/SASI.ROM");
             if (mounted.has(2)) args.push("--fd2", mounted.get(2).path);
+            Module.iplRevision(window.readIplRevision(Module.FS.readFile("/IPL.ROM")));
             const startup = Module.callMain(args);
             if (startup?.catch) startup.catch(startupFailed);
         } catch (error) {

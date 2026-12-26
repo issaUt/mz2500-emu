@@ -162,6 +162,29 @@ struct SlashIme {
         // Leave key-up visible to the matrix, including the initiating Shift.
         return e.type==SDL_KEYDOWN;
     }
+    // Feed the standard IOCS key ring as well as nonblocking INKEY callers.
+    // The console can already be inside ROM's blocking line editor when host
+    // text arrives. Both ROMs use flags/code pairs in 08C0h..08FFh, with
+    // producer/consumer offsets at 2452h/2453h in the system work RAM.
+    // Producers and consumers mask IRQs: defer while IFF1 is clear so host
+    // injection cannot interrupt a partially committed queue operation.
+    template<class Ram> unsigned enqueue_keyboard(Ram& r, bool interrupts_enabled) {
+        if (!available || !interrupts_enabled || !compatible(r)) return 0;
+        unsigned written = 0;
+        while (!bytes.empty()) {
+            const unsigned write = r[0x2452], read = r[0x2453];
+            if ((write & 0xc1) != 0xc0 || (read & 0xc1) != 0xc0) break;
+            const unsigned next = ((write + 2) & 0xff) | 0xc0;
+            if (next == read) break;
+            r[0x800 + uint8_t(write + 1)] = 0; // Text, not a function-key token.
+            r[0x800 + next] = bytes.front();
+            r[0x2452] = next; // Publish only after flags and data are complete.
+            bytes.pop_front();
+            ++written;
+        }
+        if (written) last = SDL_GetTicks();
+        return written;
+    }
     // Supply one confirmed byte to the guest's nonblocking IOCS INKEY call.
     template<class CPU,class Ram,class Map>
     bool inkey(CPU& cpu,Ram& r,Map map) {
