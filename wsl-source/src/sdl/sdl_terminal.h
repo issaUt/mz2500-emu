@@ -123,7 +123,9 @@ public:
         if (std::getenv("WSL_DISTRO_NAME") && (driver == "wayland" || driver == "x11")) {
             keyboard.enable_wslg_workarounds(driver == "wayland");
         }
-#if defined(MZ2500_CORE_VERSION) && !defined(__EMSCRIPTEN__)
+#ifdef __EMSCRIPTEN__
+        constexpr auto title = "MZ-2500 Web";
+#elif defined(MZ2500_CORE_VERSION)
         constexpr auto title = "MZ-2500 SDL - Core v" MZ2500_CORE_VERSION;
 #else
         constexpr auto title = "MZ-2500 SDL";
