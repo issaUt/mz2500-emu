@@ -1364,7 +1364,7 @@
             const revision = ipl.bytes && window.readIplRevision(ipl.bytes);
             document.querySelector("#ipl-revision").textContent =
                 ipl.loading ? " / IPL: 読み込み中" : !ipl.bytes ? " / IPL: 未設定" :
-                revision ? " / IPLC: " + revision.slice(11) : " / IPL: リビジョン不明";
+                revision ? " / IPLC: " + revision.slice(11) : "";
         }
 
         for (const item of media) {
@@ -1732,7 +1732,7 @@
     window.Module = {
         iplRevision(revision) {
             document.querySelector("#ipl-revision").textContent =
-                revision ? " / IPLC: " + revision.slice(11) : " / IPL: リビジョン不明";
+                revision ? " / IPLC: " + revision.slice(11) : "";
         },
         feedRequest() {
             if (stopFeed) { stopFeed = false; feedBytes = undefined; return -1; }

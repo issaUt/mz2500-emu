@@ -738,8 +738,7 @@ private:
 #ifdef MZ2500_CORE_VERSION
         title += " - Core v" MZ2500_CORE_VERSION;
 #endif
-        title += loaded_ipl_revision.empty() ? " | IPL: revision unknown" :
-            " | IPLC: " + loaded_ipl_revision.substr(11);
+        if (!loaded_ipl_revision.empty()) title += " | IPLC: " + loaded_ipl_revision.substr(11);
         char timing[64];
         const unsigned target = tape_fast_load ? 0 : speed_percent;
         if (target) std::snprintf(timing, sizeof(timing), " | CPU %.0fMHz / x%.2g / ", z80_hz / 1000000.0, target / 100.0);
