@@ -1295,7 +1295,7 @@
         const notice = document.createElement("div");
         notice.className = "boot-help";
         notice.textContent = "このブラウザでは読み取り専用です。読み書きにはPC版のChromeまたはEdgeをご利用ください。";
-        slashBox.querySelector("strong").after(notice);
+        slashBox.querySelector("summary").after(notice);
     }
     document.querySelector("#slash-copy-option").hidden = !canCopy;
     slashCopy.checked = canCopy;
