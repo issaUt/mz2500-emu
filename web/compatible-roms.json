@@ -2,7 +2,7 @@
   "version": 1,
   "roms": {
     "ipl": {
-      "url": "roms/compat/IPL_COMPAT.ROM",
+      "url": "roms/compat/IPL_COMPAT.ROM?v=0.1.631",
       "name": "IPL_COMPAT.ROM"
     },
     "kanji": {
