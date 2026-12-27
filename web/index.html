@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="mz2500-wasm-sha256" content="aa0e684fce39f67411d6d37dd028f934c1b449af9eabd26d215e6222e83e5bcf">
+  <meta name="mz2500-wasm-sha256" content="c45c877611ce82d11ee1012a649a0226ad99fb328068a3754243dde7ea02e917">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MZ-2500 Web</title>
   <style>
@@ -62,12 +62,15 @@
     #slash-info, .mounted-media dd { overflow-wrap: anywhere; }
     .mounted-media dd[data-empty] { color: #a6b6c5; }
     .mounted-media dt[aria-current="true"] { color: #8bccfc; font-weight: 600; }
+    #virtual16-row { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+    #virtual16 { width:auto; margin:0; flex:none; }
     [hidden] { display: none; }
     button { background: #8bccfc; color: #101a22; border: 0; border-radius: 5px; padding: 8px 16px; font: inherit; }
     button:disabled { opacity: .5; }
     .rom-row { display: grid; grid-template-columns: 1.25em minmax(0, 1fr) auto; align-items: center; gap: 6px; margin-bottom: 6px; }
     .rom-row button { padding: 3px 8px; }
     #slash-boot > summary, #boot-media-settings > summary { cursor:pointer; }
+    #slash-boot { margin-top:1lh; }
     #slash-boot > summary { font-weight:600; }
     #boot-media-settings { margin-top:14px; }
     #boot-media-settings .boot-media { margin:10px 0; }
@@ -436,7 +439,7 @@
 
   <section id="workspace-emulator" class="workspace-panel">
 
-  <h1>MZ-2500 Web <small class="web-version">Web v0.1.7 <span id="core-version" hidden></span> <span id="ipl-revision" aria-live="polite"> / IPL: 未設定</span></small> <label id="tablet-layout-control" class="layout-switch"><span>通常</span><input id="tablet-layout-toggle" type="checkbox" role="switch" aria-label="タブレット表示"><span>タブレット</span></label></h1>
+  <h1>MZ-2500 Web <small class="web-version">Web v0.1.8 <span id="core-version" hidden></span> <span id="ipl-revision" aria-live="polite"> / IPL: 未設定</span></small> <label id="tablet-layout-control" class="layout-switch"><span>通常</span><input id="tablet-layout-toggle" type="checkbox" role="switch" aria-label="タブレット表示"><span>タブレット</span></label></h1>
   <main>
     <div class="emulator-screen">
       <canvas id="canvas" width="640" height="448" tabindex="0" aria-label="MZ-2500の画面"></canvas>
@@ -504,26 +507,23 @@
               <option value="2">MZ-80B</option>
             </select>
           </label>
+          <label>CRT <select id="crt-mode"><option value="0">24kHz / H</option><option value="1">15kHz / L</option></select></label>
+          <span id="crt-fixed" hidden>CRT 15kHz固定</span>
           <button id="start" disabled>起動</button>
         </div>
+        <label id="virtual16-row" hidden><input type="checkbox" id="virtual16"> CRTC 16MHzモード（試験）</label>
         <details id="rom-settings">
           <summary>ROM設定<small id="rom-summary" aria-live="polite">読み込み中</small></summary>
+          <label>IPL起動先（互換IPL用） <select id="compat-boot-target" disabled>
+            <option value="0">自動（AUTO）</option><option value="1">HDD直接（H）</option>
+            <option value="2">SASIメニュー（SPACE）</option><option value="3">FD選択（F）</option>
+          </select></label>
         <div class="rom-row primary-rom-row"><span id="ipl-state" class="rom-state"></span><span class="required-name"><span class="rom-title">IPL ROM</span><span class="rom-file" id="ipl-path" hidden></span></span><button id="ipl-choose" type="button" aria-label="IPL ROMを参照">参照</button><input id="ipl" type="file" accept=".rom,.bin" hidden></div>
         <div class="rom-row primary-rom-row"><span id="kanji-state" class="rom-state"></span><span class="required-name"><span class="rom-title">KANJI ROM</span><span class="rom-file" id="kanji-path" hidden></span></span><button id="kanji-choose" type="button" aria-label="漢字ROMを参照">参照</button><input id="kanji" type="file" accept=".rom,.bin" hidden></div>
         <div class="rom-row"><span id="dict-state" class="rom-state"></span><span>辞書ROM<span class="rom-file" id="dict-path" hidden></span></span><button id="dict-choose" type="button" aria-label="辞書ROMを参照">参照</button><input id="dict" type="file" accept=".rom,.bin" hidden></div>
         <div class="rom-row"><span id="boot-sasi-state" class="rom-state"></span><span>SASI ROM<span class="rom-file" id="boot-sasi-path" hidden></span></span><span><button id="boot-sasi-clear" type="button" aria-label="SASI ROMを解除" disabled>解除</button> <button id="boot-sasi-choose" type="button" aria-label="HDD用SASI ROMを参照">参照</button></span><input id="boot-sasi" type="file" accept=".rom,.bin" hidden></div>
         <div class="boot-help">IPL ROMと漢字ROMは必須です。</div>
         <p class="boot-help" id="rom-privacy">選択したROMイメージはブラウザ内で読み込み、サーバーには送信しません。次回起動用のデータは、この端末のブラウザ内に保存します。</p>
-        </details>
-        <details id="slash-boot" hidden>
-          <summary>slash起動用メディア新規設定</summary>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
-            <button type="button" id="slash-fd" hidden>FD版をセット</button>
-            <button type="button" id="slash-hd" hidden>HDD版をセット</button>
-          </div>
-          <label id="slash-copy-option" hidden><input id="slash-copy" type="checkbox"> 作業用コピーをフォルダに保存</label>
-          <div class="boot-help"><a href="https://github.com/issaUt/slash-mz2500/releases/download/v0.29/slash-0.29-6000h.zip">6000H版（BASIC起動用）をダウンロード</a></div>
-          <div class="boot-help" id="slash-info" role="status"></div>
         </details>
         <details id="boot-media-settings">
           <summary>メディアマウント設定<small id="boot-media-summary" aria-live="polite">メディア未選択</small></summary>
@@ -537,6 +537,16 @@
           <div class="boot-help media-path" id="boot-hdd-path" hidden></div>
         </div>
         <p id="boot-media-help" class="boot-help">FD・HD・CMTは起動後にもセットできます。</p>
+        </details>
+        <details id="slash-boot" hidden>
+          <summary>slash起動用メディア新規設定</summary>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
+            <button type="button" id="slash-fd" hidden>FD版をセット</button>
+            <button type="button" id="slash-hd" hidden>HDD版をセット</button>
+          </div>
+          <label id="slash-copy-option" hidden><input id="slash-copy" type="checkbox"> 作業用コピーをフォルダに保存</label>
+          <div class="boot-help"><a href="https://github.com/issaUt/slash-mz2500/releases/download/v0.29/slash-0.29-6000h.zip">6000H版（BASIC起動用）をダウンロード</a></div>
+          <div class="boot-help" id="slash-info" role="status"></div>
         </details>
       </div>
       <fieldset id="mount" hidden>
@@ -689,8 +699,8 @@
   <script defer src="pico.js?v=879b1c20c08de22c8494a2d1ec64cb2928124d4cb2c130ccd14fdb0efe3a7219"></script>
   <script defer src="slash-boot.js?v=de7dae2e50d1b48a4d865b12b977dc7403b386c4b797f15246baa6be30593f07"></script>
   <script defer src="rom-info.js?v=bd4576b043784812d82916a3511ce0b41183df828dee5a6a755beff3c57f26fd"></script>
-  <script defer src="launcher.js?v=8df25c91fec0f76a15a0e5e763cb5f7801bb912d8fe03f01cc1191c3050116f8"></script>
-  <script defer src="mz2500_sdl.js?v=afa656f1bc12e74f2352f8a0fcefd6212e86a1e358588019edee2d9f32d8e08c"></script>
+  <script defer src="launcher.js?v=d4f6fd3eb400e0976bbc1dafb6443ec02eae70088dee57f0e08a6aafb75777c4"></script>
+  <script defer src="mz2500_sdl.js?v=49d5892626b4200c6078d63879127d446d603a71c47f73d7746b622eb4c9328b"></script>
 
   <dialog class="fd-dialog" id="create-fd">
     <form method="dialog">
@@ -710,6 +720,16 @@
         <button value="cancel" autofocus>キャンセル</button>
       </div>
     </form>
+  </dialog>
+  <dialog class="fd-dialog" id="ipl-once-dialog" aria-labelledby="ipl-once-title">
+    <strong id="ipl-once-title">今回だけの起動先</strong>
+    <div class="machine-actions">
+      <button type="button" data-ipl-once="0">自動（AUTO）</button>
+      <button type="button" data-ipl-once="1">HDD直接（H）</button>
+      <button type="button" data-ipl-once="2">SASIメニュー（SPACE）</button>
+      <button type="button" data-ipl-once="3">FD選択（F）</button>
+    </div>
+    <form method="dialog"><button>キャンセル</button></form>
   </dialog>
   <dialog class="fd-dialog" id="feed-dialog" aria-labelledby="feed-title">
     <strong id="feed-title">テキスト流し込み</strong>

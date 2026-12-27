@@ -21,7 +21,7 @@
         mouseCaptureButton.textContent=captured?'マウス解除':'マウス操作';mouseCaptureButton.setAttribute('aria-pressed',String(captured));
         touchMouseToggle.textContent=touchMouse?'マウス操作 OFF':'マウス操作 ON';touchMouseToggle.setAttribute('aria-pressed',String(touchMouse));touchMouseToggle.disabled=!mouseControlEnabled;
         mouseCaptureStatus.textContent=touchMouse?'タッチマウス有効・画面をなぞって移動':pointerCaptured()?'マウス取得中・Escで解除':'';
-        document.body.classList.toggle('touch-mouse-active',touchMouse);syncMouseButtons();
+        document.body.classList.toggle('touch-mouse-active',touchMouse);syncMouseButtons();updateMouseAvailability();
         document.dispatchEvent(new Event('touchmousechange'));
     }
     function setTouchMouse(enabled){
@@ -49,9 +49,9 @@
     }
     touchMouseTools.prepend(createMouseButton(1,'マウス左'),createMouseButton(2,'マウス右'));
     touchMouseToggle.addEventListener('click',()=>setTouchMouse(!touchMouse));
-    mouseCaptureButton.addEventListener('click',()=>setMouseCapture(!mouseCaptured()));
+    mouseCaptureButton.addEventListener('click',event=>{if(event.pointerType==='touch'&&!mouseCaptured())setTouchMouse(true);else setMouseCapture(!mouseCaptured());});
     const touchOnlyMouse=matchMedia('(hover:none) and (pointer:coarse)');
-    const updateMouseAvailability=()=>{mouseCaptureButton.hidden=touchOnlyMouse.matches;touchMouseTools.hidden=!supportsTouch();};
+    const updateMouseAvailability=()=>{mouseCaptureButton.hidden=false;touchMouseToggle.hidden=true;touchMouseTools.hidden=!supportsTouch()||!touchMouse;};
     touchOnlyMouse.addEventListener('change',updateMouseAvailability);updateMouseAvailability();updateMouseCapture();
     document.addEventListener('pointerlockchange',()=>{clearMouseInput();updateMouseCapture();});
     document.addEventListener('pointerlockerror',()=>{mouseCaptureStatus.textContent='マウス取得が許可されませんでした。';});
@@ -305,15 +305,52 @@
     const setup = document.querySelector("#setup");
     const runningBootMode = document.querySelector("#running-boot-mode");
     const machineNames = ["MZ-2500", "MZ-2000", "MZ-80B"];
+    const crtMode = document.querySelector("#crt-mode");
+    const compatBootTarget = document.querySelector("#compat-boot-target");
+    let compatBootSupported=false, compatBootRequest=0;
+    try { const saved=localStorage.getItem("compat-boot-target"); if(["0","1","2","3"].includes(saved))compatBootTarget.value=saved; } catch {}
+    const saveCompatBootTarget=()=>{try{localStorage.setItem("compat-boot-target",compatBootTarget.value);}catch{}};
+    compatBootTarget.addEventListener("change",saveCompatBootTarget);
+    const supportsCompatBoot=revision=>{
+        const legacy=/^IPL_COMPAT r([0-9]+)$/.exec(revision||"");
+        if(legacy)return Number(legacy[1])>=632;
+        const binary=/^IPL_COMPAT ([0-9]+)\.([0-9]+)\.([0-9]+)$/.exec(revision||"");
+        return !!binary && (Number(binary[1])>0 || Number(binary[2])>1 || (Number(binary[2])===1&&Number(binary[3])>=632));
+    };
+    const bootHeld=new Set();
+    document.addEventListener("keydown",event=>{if(["KeyH","Space","KeyF"].includes(event.code))bootHeld.add(event.code);},true);
+    document.addEventListener("keyup",event=>bootHeld.delete(event.code),true);
+    window.addEventListener("blur",()=>bootHeld.clear());
+    try { crtMode.value = localStorage.getItem("crt-15khz") === "1" ? "1" : "0"; } catch {}
+    const saveCrtMode = () => { try { localStorage.setItem("crt-15khz", crtMode.value); } catch {} };
+    crtMode.addEventListener("change", saveCrtMode);
     const bootMode = document.querySelector("#boot-mode");
+    const virtual16 = document.querySelector("#virtual16");
+    try { virtual16.checked = localStorage.getItem("crt-16mhz") === "1"; } catch {}
+    function syncVirtual16() {
+        const available = Number(bootMode.value) !== 0;
+        document.querySelector("#virtual16-row").hidden = !available;
+        virtual16.disabled = !available;
+        crtMode.disabled = available && virtual16.checked;
+        crtMode.closest("label").hidden = crtMode.disabled;
+        document.querySelector("#crt-fixed").hidden = !crtMode.disabled;
+    }
+    function saveVirtual16() {
+        try { localStorage.setItem("crt-16mhz", virtual16.checked ? "1" : "0"); } catch {}
+        syncVirtual16();
+    }
+    virtual16.addEventListener("change", saveVirtual16);
     let activeBootMode = 0;
+    let activeCrtMode = 0;
     function renderBootMode() {
+        syncVirtual16();
         const selectedMode = Number(bootMode.value);
         const nextMode = selectedMode === activeBootMode ? "" : `（次回IPL: ${machineNames[selectedMode]}）`;
-        runningBootMode.textContent = `起動モード ${machineNames[activeBootMode]}${nextMode}`;
+        runningBootMode.textContent = `起動モード ${machineNames[activeBootMode]}${nextMode} / ${activeCrtMode === 2 ? "CRTC 16MHzモード" : activeCrtMode ? "CRT L (15kHz)" : "CRT H (24kHz)"}`;
     }
-    function showMachineMode(mode) {
+    function showMachineMode(mode, crt = Number(crtMode.value)) {
         activeBootMode = mode;
+        activeCrtMode = crt;
         renderBootMode();
         updateEmmPanel();
     }
@@ -326,6 +363,7 @@
         const saved = localStorage.getItem("boot-mode");
         if (["0", "1", "2"].includes(saved)) bootMode.value = saved;
     } catch {}
+    syncVirtual16();
     bootMode.addEventListener("change", () => {
         setBootMode(bootMode.value);
         updateStart();
@@ -340,6 +378,25 @@
     const chooseMedia = document.querySelector("#choose-media");
     const mountedMedia = document.querySelectorAll("[data-mounted-slot]");
     const iplReset = document.querySelector("#ipl-reset");
+    const iplOnceDialog=document.querySelector("#ipl-once-dialog");
+    let iplPressTimer, suppressIplClick=false;
+    const showIplOnce=()=>{if(running&&compatBootSupported&&!pending&&!savingMedia&&!iplOnceDialog.open)iplOnceDialog.showModal();};
+    iplReset.addEventListener("contextmenu",event=>{event.preventDefault();showIplOnce();});
+    iplReset.addEventListener("keydown",event=>{if(event.key==="ContextMenu"||(event.key==="F10"&&event.shiftKey)){event.preventDefault();showIplOnce();}});
+    iplReset.addEventListener("pointerdown",event=>{
+        if(event.pointerType==="mouse"||!compatBootSupported)return;
+        clearTimeout(iplPressTimer);
+        iplPressTimer=setTimeout(()=>{suppressIplClick=true;showIplOnce();},500);
+    });
+    const releaseIplPress=()=>{clearTimeout(iplPressTimer);setTimeout(()=>{suppressIplClick=false;},0);};
+    for(const type of ["pointerup","pointercancel","pointerleave"])iplReset.addEventListener(type,releaseIplPress);
+    iplReset.addEventListener("click",event=>{if(suppressIplClick){event.preventDefault();event.stopImmediatePropagation();suppressIplClick=false;}},true);
+    for(const button of iplOnceDialog.querySelectorAll("[data-ipl-once]"))button.addEventListener("click",()=>{
+        if(!running||!compatBootSupported||pending||savingMedia)return;
+        compatBootRequest=Number(button.dataset.iplOnce)+1;
+        if(paused)debugCommand=2;
+        iplOnceDialog.close();screen.focus();
+    });
     const returnSetup = document.querySelector("#return-setup");
     returnSetup.addEventListener("click",()=>setMouseCapture(false),true);
     let automaticAudioRetry = false;
@@ -565,7 +622,7 @@
             if (dockMode !== "pad") dockKeyboard.prepend(padButtons);
             dockKeyboard.prepend(mobilePadSettings);
         } else {
-            touchMouseToggle.hidden = false;
+            touchMouseToggle.hidden = true;
             if (!tabletEligible()) setInputDock("off");
             if (joyPort.parentElement !== dockSwitch || dockMode === "off") gamepad.prepend(joyPort);
             gamepad.before(padDockToggle,touchMouseTools);
@@ -1032,10 +1089,21 @@
             }, 150);
         }, true);
     }
+    // ALGO is a pulse in the guest, even when a JIS IME swallows keyup.
+    // Keep its visual feedback a pulse too; other keys retain held highlighting.
+    const algoCodes = new Set(["Backquote", "Lang5", "F13"]);
+    let algoHighlightTimer;
     screen.addEventListener("keydown", event => {
         physicalKeys.add(event.code);
         const key = keyboardKeys.get(event.code);
         if (key) showKeytop(key);
+        if (algoCodes.has(event.code)) {
+            clearTimeout(algoHighlightTimer);
+            algoHighlightTimer = setTimeout(() => {
+                for (const code of algoCodes) physicalKeys.delete(code);
+                showKeytop(keyboardKeys.get("Backquote"));
+            }, 150);
+        }
         refreshShiftLabels();
     });
     window.addEventListener("keyup", event => {
@@ -1362,11 +1430,12 @@
         if (!running) {
             const ipl = media.find(item => item.id === "ipl");
             const revision = ipl.bytes && window.readIplRevision(ipl.bytes);
+            compatBootSupported=Number(bootMode.value)===0&&supportsCompatBoot(revision);
+            compatBootTarget.disabled=!compatBootSupported;
             document.querySelector("#ipl-revision").textContent =
                 ipl.loading ? " / IPL: 読み込み中" : !ipl.bytes ? " / IPL: 未設定" :
                 revision ? " / IPLC: " + revision.slice(11) : "";
         }
-
         for (const item of media) {
             const indicator = document.getElementById(`${item.id}-state`);
             indicator.textContent = item.bytes ? "☑" : item.error ? "×" : item.loading ? "…" : "☐";
@@ -1730,6 +1799,14 @@
     feedStop.onclick = () => { stopFeed = true; screen.focus(); };
 
     window.Module = {
+        compatBootTarget:()=>Number(compatBootTarget.value),
+        setCompatBootTarget(value){compatBootTarget.value=String(value);saveCompatBootTarget();},
+        compatBootAvailable(available){compatBootSupported=available;compatBootTarget.disabled=!available;iplReset.title=available?"右クリック・長押し: 今回だけの起動先":"IPLリセット";},
+        bootHeldKeys:()=> (bootHeld.has("KeyH")?1:0)|(bootHeld.has("Space")?2:0)|(bootHeld.has("KeyF")?4:0),
+        takeCompatBootRequest(){const request=compatBootRequest;compatBootRequest=0;return request;},
+        compatBootResult(message){status.textContent=message;},
+        crtMode() { return Number(crtMode.value) | (virtual16.checked ? 2 : 0); },
+        setCrtMode(value) { virtual16.checked = !!(value & 2); saveVirtual16(); crtMode.value = value & 1 ? "1" : "0"; saveCrtMode(); },
         iplRevision(revision) {
             document.querySelector("#ipl-revision").textContent =
                 revision ? " / IPLC: " + revision.slice(11) : "";
@@ -2319,7 +2396,6 @@
             const args = ["/IPL.ROM", mounted.get(1)?.path ?? "", "/KANJI.ROM"];
             if (mounted.has(5)) args.push("--hdd", mounted.get(5).path, "/SASI.ROM");
             if (mounted.has(2)) args.push("--fd2", mounted.get(2).path);
-            Module.iplRevision(window.readIplRevision(Module.FS.readFile("/IPL.ROM")));
             const startup = Module.callMain(args);
             if (startup?.catch) startup.catch(startupFailed);
         } catch (error) {
