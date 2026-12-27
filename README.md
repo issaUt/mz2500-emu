@@ -14,7 +14,7 @@ ho-oginoさんの開発されている SLANGクロスコンパイラと シャ�
 
 今後は、SLANGやBASIC-M25向けのコンパイラ、MMLコンパイラ、画像変換などのツールから、生成したデータをエミュレータで試すまでの手順をつなげていく予定です。
 
-## Core v0.1.7 / Web v0.1.8
+## Core v0.1.7-r1 / Web v0.1.8-r1
 
 Windows・WSL版では、**OPTION** からCRTのH／L切り替えとROMの個別指定ができます。CRT設定を変更するとIPLから再起動します。詳しくは[SDL版の設定](manual/README.md#sdl-settings)をご覧ください。
 
@@ -32,7 +32,7 @@ Web版には互換IPL ROMと互換フォントROMを同梱しています。Wind
 
 ROM未指定時は内蔵互換ROMを使用します。「ROM設定」を開き、「参照」で別の互換ROMや利用者所有のROMを指定できます。IPLとフォントは独立して差し替え可能で、各項目の「内蔵互換ROM」で戻せます。選択したROMはブラウザ内で読み込み、サーバーへ送信しません。
 
-Web版の内蔵互換IPLは `IPLC: 0.1.634` と表示されます。起動設定でCRTのH（24kHz）とL（15kHz）を選べます。互換IPLでの起動先指定とMZT直接起動については[Web版の使い方](manual/README.md#web版)をご覧ください。フォントはファイル名で確認できます。内蔵ROMでslashのFD版を起動でき、HDD版を使う場合は別途SASI ROMの指定が必要です。
+Web版の内蔵互換IPLは `IPLC: 0.1.635` と表示されます。起動設定でCRTのH（24kHz）とL（15kHz）を選べます。互換IPLでの起動先指定とMZT直接起動については[Web版の使い方](manual/README.md#web版)をご覧ください。フォントはファイル名で確認できます。内蔵ROMでslashのFD版を起動でき、HDD版を使う場合は別途SASI ROMの指定が必要です。
 
 
 ## 謝辞

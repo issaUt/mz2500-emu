@@ -16,9 +16,10 @@ public:
  void request(std::uint64_t tick,std::uint64_t frame){
   if(!selected)return;
   int x=0,y=0;
-  if(absolute_input && absolute_input(x,y)){dx=dy=0;}
+  const bool absolute = absolute_input && absolute_input(x,y);
+  if(absolute){dx=dy=0;}
   else {x=std::clamp(dx,-256,255);y=std::clamp(dy,-256,255);dx-=x;dy-=y;}
-  const bool ready=!absolute_ready||absolute_ready();
+  const bool ready=!absolute||!absolute_ready||absolute_ready();
   unsigned packet_buttons=ready?(buttons|pending_buttons):(delivered_buttons&buttons);if(ready)pending_buttons=0;
   if(tap_down){tap_down=false;tap_pending=false;}
   else if(tap_pending && ready && x==0 && y==0){packet_buttons|=1;tap_down=true;}

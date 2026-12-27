@@ -288,7 +288,7 @@ public:
     bool absolute_mouse_correction(int& dx,int& dy) {
         mouse_position_ready=false;
         if(!mouse_iocs || !mouse_captured()){mouse_move_pending=false;return false;}
-        if(!mouse_snapshot.valid){mouse_move_pending=false;dx=dy=0;return true;}
+        if(!mouse_snapshot.valid){mouse_move_pending=false;return false;}
         int x,y;
 #ifdef __EMSCRIPTEN__
         x=EM_ASM_INT({return Module.mouseTarget?.(0)??-1;});

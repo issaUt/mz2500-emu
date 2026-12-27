@@ -37,6 +37,11 @@ static void host_input_boundaries(){
  check(packet(0)[0]==0);remaining=0;settled=true;check(packet(10)[0]==1);check(packet(20)[0]==0);
  m.absolute_input={};m.absolute_ready={};m.move(0,0,1);m.move(0,0,0);check(packet(30)[0]==1);check(packet(40)[0]==0);
  m.move(100,100,5);m.release();check((packet(50)==std::array<unsigned,3>{0,0,0}));
+ m.absolute_input=[](int&,int&){return false;};m.absolute_ready=[]{return false;};
+ m.move(12,-7,1);check((packet(60)==std::array<unsigned,3>{1,12,249}));
+ m.move(0,0,0);check(packet(70)[0]==0);
+ m.move(0,0,2);check(packet(80)[0]==2);m.move(0,0,0);check(packet(90)[0]==0);
+ m.move(0,0,4);check(packet(100)[0]==1);check(packet(110)[0]==0);
  std::cout<<"mouse: capture/IOCS handover reset, delayed tap, short click and release passed\n";
 }
 static void mouse_descriptor(){
