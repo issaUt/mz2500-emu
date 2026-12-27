@@ -46,6 +46,7 @@ public:
     bool mouse_selected() const {return (port_a & 8)!=0;}
     bool floppy_reversed() const { return (port_a & 2) != 0; }
     void set_boot_mode(unsigned mode) { boot_mode = mode; }
+    void set_crt_15khz(bool enabled) { crt_15khz = enabled; }
     void set_beeper(bool high, std::uint64_t tick)
     {
         advance(tick);
@@ -150,7 +151,7 @@ private:
     {
         if (type != ymfm::ACCESS_IO || address != 1) return 0;
         const unsigned switches = boot_mode == 1 ? 0x10 : boot_mode == 2 ? 0x20 : 0;
-        return ((port_a & 4) ? 0x3f : 0x37) & ~switches;
+        return (((port_a & 4) ? 0x3f : 0x37) | (crt_15khz ? 0x40 : 0)) & ~switches;
     }
     void ymfm_external_write(ymfm::access_class type, std::uint32_t address, std::uint8_t value) override
     {
@@ -174,6 +175,7 @@ private:
     std::array<std::uint64_t, 2> deadlines{disabled, disabled};
     std::uint8_t port_a = 0;
     unsigned boot_mode = 0;
+    bool crt_15khz = false;
     bool expanded_palette = false;
     std::vector<std::int16_t> pcm;
     ymfm::ym2203 chip;

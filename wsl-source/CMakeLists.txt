@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(MZ2500Experiment VERSION 0.1.6 LANGUAGES CXX)
+project(MZ2500Experiment VERSION 0.1.7 LANGUAGES CXX)
 
 if(EMSCRIPTEN)
     add_link_options("-sSTACK_SIZE=8388608")
@@ -142,3 +142,19 @@ add_executable(emm_reset_smoke tests/emm_reset_smoke.cpp)
 target_include_directories(emm_reset_smoke PRIVATE . src)
 target_compile_features(emm_reset_smoke PRIVATE cxx_std_17)
 add_test(NAME emm_reset_smoke COMMAND emm_reset_smoke)
+
+add_executable(crt_monitor_smoke tests/crt_monitor_smoke.cpp)
+target_include_directories(crt_monitor_smoke PRIVATE . src)
+target_compile_features(crt_monitor_smoke PRIVATE cxx_std_17)
+target_link_libraries(crt_monitor_smoke PRIVATE ymfm)
+add_test(NAME crt_monitor_smoke COMMAND crt_monitor_smoke)
+
+add_executable(crt_text_smoke tests/crt_text_smoke.cpp)
+target_include_directories(crt_text_smoke PRIVATE . src)
+target_compile_features(crt_text_smoke PRIVATE cxx_std_17)
+add_test(NAME crt_text_smoke COMMAND crt_text_smoke)
+
+add_executable(compat_boot_keys_smoke tests/compat_boot_keys_smoke.cpp)
+target_include_directories(compat_boot_keys_smoke PRIVATE . src)
+target_compile_features(compat_boot_keys_smoke PRIVATE cxx_std_17)
+add_test(NAME compat_boot_keys_smoke COMMAND compat_boot_keys_smoke)

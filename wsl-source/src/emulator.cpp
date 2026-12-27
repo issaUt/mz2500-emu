@@ -14,6 +14,7 @@
 
 #include "devices/boot_audio.h"
 #include "core/ipl_revision.h"
+#include "core/compat_boot_keys.h"
 #ifdef MZ2500_SDL
 #include "devices/serial_sio.h"
 struct LocalSerialTransport {bool connected()const{return false;}unsigned generation()const{return 0;}int receive(){return -1;}void send(unsigned){}bool writable()const{return true;}unsigned signals()const{return 0;}void clear_receive(){}bool configure(unsigned,unsigned,unsigned,unsigned,bool,bool,bool){return false;}};
@@ -104,7 +105,7 @@ EM_JS(void, web_debug_video, (unsigned panel, int mode, const std::uint8_t* data
         palette_size ? HEAPU8.subarray(palette, palette + palette_size) : null);
 });
 EM_JS(void, web_debug_paused, (int paused, unsigned pc), { Module.debugPaused(paused, pc); });
-EM_JS(void, web_show_machine_mode, (int mode), { Module.showMachineMode(mode); });
+EM_JS(void, web_show_machine_mode, (int mode, int crt), { Module.showMachineMode(mode, crt); });
 EM_JS(void, web_read_media_name, (unsigned slot, char* output, unsigned capacity), {
     Module.stringToUTF8(Module.mountedMediaName(slot), output, capacity);
 });
@@ -119,6 +120,12 @@ EM_JS(int, web_media_dirty, (unsigned slot), { return Module.markMediaDirty(slot
 EM_ASYNC_JS(int, web_media_remove, (unsigned slot), { return await Module.flushMedia(slot, true); });
 EM_ASYNC_JS(int, web_media_flush, (unsigned slot), { return await Module.flushMedia(slot); });
 EM_JS(void, web_set_boot_mode, (int mode), { Module.setBootMode(mode); });
+EM_JS(int, web_crt_mode, (), { return Module.crtMode(); });
+EM_JS(void, web_set_crt_mode, (int mode), { Module.setCrtMode(mode); });
+EM_JS(int, web_compat_boot_target, (), { return Module.compatBootTarget(); });
+EM_JS(void, web_set_compat_boot_target, (int mode), { Module.setCompatBootTarget(mode); });
+EM_JS(int, web_compat_boot_request, (), { return Module.takeCompatBootRequest(); });
+EM_JS(void, web_compat_boot_result, (const char* message), { Module.compatBootResult(UTF8ToString(message)); });
 EM_JS(int, web_monitor_mode, (), { return Module.monitorMode(); });
 EM_JS(void, web_set_monitor_mode, (int mode), { Module.setMonitorMode(mode); });
 EM_JS(int, web_emm_expansion, (), { return Module.emmExpansion(); });
@@ -196,7 +203,11 @@ struct SdlLaunch {
     unsigned boot_mode = 0;
     std::filesystem::path state_directory;
     bool emm_expansion = false;
+    bool crt_15khz = false, virtual16 = false;
+    unsigned compat_boot_target = 0;
+    int compat_boot_once = -1;
     BootEmm session_emm{0};
+    std::array<bool, 2> rom_settings_pending{};
     std::array<std::string, 2> joystick_devices{"auto", "auto"};
 };
 static constexpr int sdl_restart = 42;
@@ -343,10 +354,13 @@ int main(int argc, char** argv)
     terminal.green_monitor = monitor_mode == "1";
     terminal.white_monitor = monitor_mode == "2";
 #endif
+    const bool virtual16 = launch.boot_mode != 0 && launch.virtual16;
+    terminal.virtual16 = virtual16;
+    terminal.requested_virtual16 = launch.virtual16;
     terminal.boot_mode = launch.boot_mode;
     terminal.set_applied_boot_mode(launch.boot_mode);
 #ifdef __EMSCRIPTEN__
-    web_show_machine_mode(launch.boot_mode);
+    web_show_machine_mode(launch.boot_mode, virtual16 ? 2 : launch.crt_15khz);
 #endif
     terminal.set_joystick_enabled(launch.joystick_enabled);
 #ifdef MZ2500_SDL_PICO
@@ -408,7 +422,11 @@ int main(int argc, char** argv)
     if (argc == 7) {
         sasi_path = std::filesystem::u8path(argv[6]);
     } else {
-        const auto default_sasi = std::filesystem::u8path(argv[1]).parent_path() / "SASI.ROM";
+        auto default_sasi = std::filesystem::u8path(argv[1]).parent_path() / "SASI.ROM";
+#ifndef __EMSCRIPTEN__
+        // ROM selection may point outside roms; preserve the usual optional SASI ROM.
+        if (!std::filesystem::is_regular_file(default_sasi)) default_sasi = launch.state_directory / "roms/SASI.ROM";
+#endif
         if (std::filesystem::is_regular_file(default_sasi)) sasi_path = default_sasi;
     }
 #ifndef __EMSCRIPTEN__
@@ -444,6 +462,12 @@ int main(int argc, char** argv)
     terminal.set_ipl_revision({});
 #endif
     const auto rom = load(rom_path);
+#ifdef MZ2500_SDL
+    const unsigned mzt_gate = launch.boot_mode && rom.size() == 32768 &&
+        !std::memcmp(rom.data()+0x7fe0, "IPL_COMPAT", 10) &&
+        !std::memcmp(rom.data()+0x7fd8, "MZTF01", 6)
+        ? rom[0x7fde]+256u*rom[0x7fdf] : 0;
+#endif
     if (rom.size() != 32768) {
 #ifdef MZ2500_SDL
         return sdl_startup_error("Expected a 32 KiB IPL ROM.\n" + rom_path.u8string());
@@ -454,6 +478,14 @@ int main(int argc, char** argv)
     }
 #ifdef MZ2500_SDL
     terminal.set_ipl_revision(ipl_revision(rom.data(), rom.size()));
+    terminal.compat_boot_available = launch.boot_mode == 0 && has_compat_boot_keys(rom.data(), rom.size());
+    terminal.compat_boot_target = launch.compat_boot_target;
+    terminal.compat_boot_restart_pending = false;
+    CompatBootKeys boot_keys(terminal.compat_boot_available, launch.compat_boot_target, launch.compat_boot_once);
+    launch.compat_boot_once = -1;
+#ifdef __EMSCRIPTEN__
+    EM_ASM({Module.compatBootAvailable(!!$0);}, int(terminal.compat_boot_available));
+#endif
     std::array<std::vector<std::uint8_t>, 4> images;
 #ifdef __EMSCRIPTEN__
     const auto update_web_floppy_name = [&](unsigned drive) {
@@ -583,6 +615,32 @@ int main(int argc, char** argv)
         }
 #endif
 #ifndef __EMSCRIPTEN__
+        if (action == SdlSetting::SelectIplRom || action == SdlSetting::SelectKanjiRom ||
+            action == SdlSetting::ToggleIplRom || action == SdlSetting::ToggleKanjiRom) {
+            const bool ipl = action == SdlSetting::SelectIplRom || action == SdlSetting::ToggleIplRom;
+            const unsigned index = ipl ? 0 : 1;
+            const std::string key = ipl ? "ipl_rom" : "kanji_rom";
+            const auto enabled_key = key + "_enabled";
+            const bool selecting = action == SdlSetting::SelectIplRom || action == SdlSetting::SelectKanjiRom;
+            const bool enabled = selecting || !terminal.rom_override_enabled[index];
+            const auto selected = selecting ? std::string(value) : preferences.get(key);
+            const auto path = enabled ? std::filesystem::u8path(selected)
+                : launch.state_directory / "roms" / (ipl ? "IPL.ROM" : "KANJI.ROM");
+            if (load(path).size() != (ipl ? 32768u : 262144u))
+                return ipl ? "Select a readable 32 KiB IPL ROM." : "Select a readable 256 KiB KANJI ROM.";
+            const auto old = preferences.get(key), old_enabled = preferences.get(enabled_key);
+            if (selecting) preferences.set(key, selected);
+            preferences.set(enabled_key, enabled ? "1" : "0");
+            if (!preferences.save()) {
+                if (old.empty()) preferences.erase(key); else preferences.set(key, old);
+                if (old_enabled.empty()) preferences.erase(enabled_key); else preferences.set(enabled_key, old_enabled);
+                return "Cannot save ROM settings.";
+            }
+            terminal.rom_override_enabled[index] = enabled;
+            terminal.rom_override_paths[index] = selected;
+            launch.rom_settings_pending[index] = true;
+            return "ROM setting saved. Use IPL Reset to apply.";
+        }
         if (action == SdlSetting::New2D || action == SdlSetting::New2DD) {
             if (drive >= drives.size() || drives[drive].writing_sector()) return "FD is writing. Create canceled.";
             auto path = std::filesystem::u8path(menu_path(value));
@@ -626,6 +684,44 @@ int main(int argc, char** argv)
             preferences.set("emm_expansion", launch.emm_expansion ? "1" : "0");
 #endif
             return next == emm.expanded() ? "EMM capacity unchanged." : "EMM setting saved. Use IPL Reset to apply.";
+        }
+        if (action == SdlSetting::CompatBootDefault || action == SdlSetting::CompatBootOnce) {
+            if (!terminal.compat_boot_available) return "Requires compatible IPL in MZ-2500 mode.";
+            if (drive > 3) return "Invalid IPL boot target.";
+            if (action == SdlSetting::CompatBootDefault) {
+                terminal.compat_boot_target = launch.compat_boot_target = drive;
+#ifdef __EMSCRIPTEN__
+                web_set_compat_boot_target(drive);
+#else
+                preferences.set("compat_boot_target", std::to_string(drive));
+#endif
+                return "Boot target saved. Applies at IPL Reset.";
+            }
+            if (sasi.busy() || std::any_of(drives.begin(), drives.end(),
+                [](const auto& disk) { return disk.writing_sector(); }))
+                return "Media busy. IPL reset canceled.";
+            launch.compat_boot_once = int(drive);
+            terminal.compat_boot_restart_pending = reset_requested = true;
+            return "One-time boot target selected. Restarting IPL.";
+        }
+        if (action == SdlSetting::CrtMode) {
+            if (drive > 2 || (drive == 2 && !launch.boot_mode)) return "Invalid CRT mode.";
+            const bool next16 = drive == 2 ? !launch.virtual16 : launch.virtual16 && !launch.boot_mode;
+            if (next16 == launch.virtual16)
+                if ((drive != 0) == launch.crt_15khz) return "CRT mode unchanged.";
+            if (sasi.busy() || std::any_of(drives.begin(), drives.end(),
+                [](const auto& disk) { return disk.writing_sector(); }))
+                return "Media busy. CRT change canceled.";
+            terminal.requested_virtual16 = launch.virtual16 = next16;
+            if (drive < 2) terminal.requested_crt_15khz = launch.crt_15khz = drive != 0;
+#ifdef __EMSCRIPTEN__
+            web_set_crt_mode((next16 ? 2 : 0) | unsigned(launch.crt_15khz));
+#else
+            preferences.set("crt_16mhz", next16 ? "1" : "0");
+            preferences.set("crt_15khz", launch.crt_15khz ? "1" : "0");
+#endif
+            reset_requested = true;
+            return "CRT mode changed. Restarting IPL.";
         }
         if (action == SdlSetting::BootMode) {
             terminal.boot_mode = launch.boot_mode = drive;
@@ -777,6 +873,9 @@ int main(int argc, char** argv)
     };
     BootAudio audio(true, true);
     audio.set_boot_mode(launch.boot_mode);
+    audio.set_crt_15khz(virtual16 || launch.crt_15khz);
+    terminal.crt_15khz = virtual16 || launch.crt_15khz;
+    terminal.requested_crt_15khz = launch.crt_15khz;
     audio.set_volume(terminal.sound_volume);
 #ifndef __EMSCRIPTEN__
     audio.set_output_volume(100, terminal.tape_volume);
@@ -809,10 +908,11 @@ int main(int argc, char** argv)
     BootRtc rtc(BootAudio::cpu_hz);
     unsigned vertical_scroll = 0;
     TextDisplayWindow text_display;
-    unsigned text_left = 9;
-    unsigned text_right = 89;
-    unsigned text_top = 34;
-    unsigned text_bottom = 434;
+    const auto startup_text = VideoTiming::startup_text_window(virtual16 || launch.crt_15khz);
+    unsigned text_left = startup_text.left;
+    unsigned text_right = startup_text.right;
+    unsigned text_top = startup_text.top;
+    unsigned text_bottom = startup_text.bottom;
     bool short_font = true;
 #endif
     const auto save_text = [&] {
@@ -876,16 +976,18 @@ int main(int argc, char** argv)
     print_map(map);
 #ifdef MZ2500_SDL
     // Use the measured reference period rather than a rounded FPS label.
-    constexpr unsigned frame_clocks = VideoTiming::reference_frame_clocks;
+    const bool crt_15khz = virtual16 || launch.crt_15khz;
+    const unsigned beam_scale = crt_15khz ? 2 : 1;
+    const unsigned frame_clocks = virtual16 ? VideoTiming::virtual_frame_clocks : crt_15khz ? VideoTiming::low_frame_clocks : VideoTiming::reference_frame_clocks;
     unsigned cpu_phase = 0;
 #else
     constexpr unsigned frame_clocks = 100000;
 #endif
-    constexpr unsigned blank_start = frame_clocks - 5000;
+    const unsigned blank_start = frame_clocks - 5000;
     BootInterrupts interrupts;
     BootPit pit;
 #ifdef MZ2500_SDL
-    VideoTiming timing(frame_clocks);
+    VideoTiming timing(frame_clocks, crt_15khz, virtual16);
     unsigned raster_row_height = graphics.raster_row_height();
     unsigned ym_register = 0;
     constexpr unsigned no_pending_bus = 0x100;
@@ -903,11 +1005,11 @@ int main(int argc, char** argv)
     const auto video_busy = [&](unsigned page, unsigned clock) {
         return page >= 0x38
             ? !timing.text_vblank && !timing.text_hblank(clock)
-            : !timing.graphics_vblank && !timing.graphics_hblank(clock);
+            : !timing.graphics_vblank && timing.graphics_memory_busy(clock);
     };
     const auto raster_text = [&](std::uint64_t tick) {
         const auto columns = pio_port_a & 0x20 ? 80u : 40u;
-        const auto horizontal_origin = columns == 80 ? 9 : 8;
+        const auto horizontal_origin = (columns == 80 ? 9 : 8) + (crt_15khz ? 2 : 0);
         auto display = text_display;
         display.left = std::clamp((int(text_left) - horizontal_origin) * 8, 0, int(text_width));
         display.right = std::clamp((int(text_right) - horizontal_origin) * 8, 0, int(text_width));
@@ -1078,7 +1180,7 @@ int main(int argc, char** argv)
         StateArchive identity_archive(identity, false);
         auto firmware_hashes = firmware;
         auto clock = terminal.z80_clock();
-        auto mode = active_boot_mode;
+        auto mode = active_boot_mode | (virtual16 ? 0x200u : 0u) | (crt_15khz ? 0x100u : 0u);
         auto video = video_expansion;
         auto m1 = terminal.disable_m1_wait;
         identity_archive(firmware_hashes, clock, mode, video, m1);
@@ -1217,6 +1319,7 @@ int main(int argc, char** argv)
             snapshot(backup, true);
             return "Invalid machine state.";
         }
+        boot_keys.cancel();
         if (saved_expansion != active_emm_expansion || launch.emm_expansion != saved_expansion) {
             active_emm_expansion = launch.emm_expansion = terminal.emm_expansion = saved_expansion;
             preferences.set("emm_expansion", saved_expansion ? "1" : "0");
@@ -1292,8 +1395,8 @@ int main(int argc, char** argv)
             // GDEVS/GDEVE count picture rows, the beam counts scan lines: a row
             // of a 200-line picture takes two of them.
             auto window = graphics.display_window();
-            window.top = std::min(text_height, window.top * raster_row_height);
-            window.bottom = std::min(text_height, window.bottom * raster_row_height);
+            window.top = std::min(text_height, window.top * raster_row_height) / beam_scale;
+            window.bottom = std::min(text_height, window.bottom * raster_row_height) / beam_scale;
             timing.begin_line(frame_clock, {text_top, text_bottom, text_left, text_right}, window);
             if (timing.line == window.bottom) {
                 interrupts.crtc_blank_start();
@@ -1301,8 +1404,10 @@ int main(int argc, char** argv)
             } else if (timing.line == window.top) {
                 interrupts.crtc_blank_end();
             }
-            if (timing.line < text_height && timing.line % raster_row_height == 0) {
-                graphics.begin_row(timing.line / raster_row_height);
+            for (unsigned sub=0; sub<beam_scale; ++sub) {
+                const unsigned output_line = timing.line * beam_scale + sub;
+                if (output_line < text_height && output_line % raster_row_height == 0)
+                    graphics.begin_row(output_line / raster_row_height);
             }
         }
 #else
@@ -1401,6 +1506,8 @@ int main(int argc, char** argv)
 #ifdef __EMSCRIPTEN__
             if (!active_boot_mode)
                 shared_emm = web_emm_sync(emm.standard_data(), BootEmm::standard_bytes, 0) != 0;
+            if (const int request = web_compat_boot_request())
+                web_compat_boot_result(apply_setting(SdlSetting::CompatBootOnce, unsigned(request - 1), nullptr));
             if (const int request = web_state_next()) {
                 const unsigned slot = (request & 15) - 1;
                 terminal.state_confirmations.clear();
@@ -1696,7 +1803,10 @@ int main(int argc, char** argv)
                 const bool video_access = (page >= 0x20 && page <= 0x33) || page == 0x38 || page == 0x39;
                 // At 6 MHz, M1 has a fixed wait even when fetching from RAM or IPL ROM.
                 const bool opcode_wait = !terminal.disable_m1_wait && (pins & Z80_M1) && terminal.z80_clock() >= 6000000;
-                if (video_access || opcode_wait) {
+                // At 4 MHz the virtual profile only adds WAIT after contention.
+                const bool free_access = virtual16 && reference_cpu_clock == 4000000 &&
+                    compatibility_page == 0x20 && !video_busy(page, frame_clock);
+                if ((video_access && !free_access) || opcode_wait) {
                     // Keep the bus request pending. The access is performed once,
                     // while device clocks continue through contention and fixed waits.
                     waiting_page = page;
@@ -1795,9 +1905,15 @@ int main(int argc, char** argv)
                 }
 #endif
             } else if (pins & Z80_RD) {
-                const auto value = page >= 0x34 && page <= 0x37
+                auto value = page >= 0x34 && page <= 0x37
                     ? rom[(page-0x34)*8192+offset]
                     : page < 32 ? ram[page*8192+offset] : 0xff;
+#ifdef MZ2500_SDL
+                if (address == mzt_gate && page == 0x35 && address >= 0x6001 && address < 0x7000 &&
+                    instruction == address-1 && map[7] == 15 && ram[0x1f100] == 4-active_boot_mode &&
+                    rom[address-0x4001] == 0x3e && !value && cassette.load_boot_record(ram, tick))
+                    value = 1;
+#endif
                 Z80_SET_DATA(pins, value);
             } else if ((pins & Z80_WR) && page < 32) {
                 const auto physical = page*8192+offset;
@@ -1867,7 +1983,7 @@ int main(int argc, char** argv)
                  port == 0xae || port == 0xf6 || port == 0xf7 ||
                  (port == 0xe8 && ((pio_port_a ^ value) & 0x20)) ||
                  (port == 0xc9 && ym_register == 0x0e))) {
-                const auto y = std::min(text_height, timing.line);
+                const auto y = std::min(text_height, timing.line * beam_scale);
                 terminal.raster_until(raster_text(tick), graphics, y,
                     y < text_height ? timing.raster_x(frame_clock) : 0);
             }
@@ -1930,7 +2046,14 @@ int main(int argc, char** argv)
 #endif
                 }
 #ifdef MZ2500_SDL
-                if (port == 0xea) value = terminal.keyboard_port(pio_port_a);
+                if (port == 0xea) {
+                    value = terminal.keyboard_port(pio_port_a);
+                    if (boot_keys.active()) {
+                        const auto page = map[instruction >> 13];
+                        value = boot_keys.read(pio_port_a, value, terminal.held_boot_keys(),
+                            page >= 0x34 && page < 0x38, tick);
+                    }
+                }
                 if (port == 0xe1) {
                     if (cassette.moving()) audio.advance(tick);
                     const auto cmt_status = cassette.status(tick);
@@ -2040,11 +2163,11 @@ int main(int argc, char** argv)
                 text_mode = value;
                 graphics.set_g16((value & 1) != 0);
             } else if (port == 0xf5 && text_register == 3) {
-                text_top = value * 2;
-                text_display.start = std::clamp((int(value) - 17) * 2, 0, int(text_height));
+                text_top = value * (crt_15khz ? 1 : 2);
+                text_display.start = std::clamp((int(value) - (crt_15khz ? 38 : 17)) * 2, 0, int(text_height));
             } else if (port == 0xf5 && text_register == 5) {
-                text_bottom = value * 2;
-                text_display.end = std::clamp((int(value) - 17) * 2, 0, int(text_height));
+                text_bottom = value * (crt_15khz ? 1 : 2);
+                text_display.end = std::clamp((int(value) - (crt_15khz ? 38 : 17)) * 2, 0, int(text_height));
             } else if (port == 0xf5 && text_register == 7) {
                 text_left = value & 0x7f;
             } else if (port == 0xf5 && text_register == 8) {
@@ -2195,12 +2318,18 @@ int main(int argc, char** argv)
     std::array<char*, 5> default_argv{};
     if (standalone_windows_launch) {
         const auto roms = executable_directory / "roms";
-        const auto ipl = roms / "IPL.ROM";
-        const auto kanji = roms / "KANJI.ROM";
+        const SdlPreferences saved_roms(settings_path);
+        const auto startup_rom = [&](const char* key, const char* name) {
+            const auto selected = saved_roms.get(key);
+            const bool enabled = saved_roms.get(std::string(key) + "_enabled", selected.empty() ? "0" : "1") == "1";
+            return enabled ? std::filesystem::u8path(selected) : roms / name;
+        };
+        const auto ipl = startup_rom("ipl_rom", "IPL.ROM");
+        const auto kanji = startup_rom("kanji_rom", "KANJI.ROM");
         std::error_code error;
         if (!std::filesystem::is_regular_file(ipl, error) || !std::filesystem::is_regular_file(kanji, error))
-            return sdl_startup_error("Place IPL.ROM and KANJI.ROM in the roms folder next to mz2500_sdl.exe.\n\n" +
-                roms.u8string());
+            return sdl_startup_error("ROM file unavailable. Check ipl_rom / kanji_rom in mz2500-sdl.ini, or place IPL.ROM and KANJI.ROM in roms.\n\nIPL: " +
+                ipl.u8string() + "\nKANJI: " + kanji.u8string());
         default_args = {argv[0], ipl.u8string(), "", kanji.u8string()};
         for (std::size_t i = 0; i < default_args.size(); ++i) default_argv[i] = default_args[i].data();
         argc = int(default_args.size());
@@ -2273,6 +2402,17 @@ int main(int argc, char** argv)
     launch.clock = web_initial_clock();
     launch.speed = web_initial_speed();
 #endif
+#ifdef __EMSCRIPTEN__
+    launch.virtual16 = (web_crt_mode() & 2) != 0;
+    launch.crt_15khz = (web_crt_mode() & 1) != 0;
+    launch.compat_boot_target = unsigned(std::clamp(web_compat_boot_target(), 0, 3));
+#else
+    launch.virtual16 = preferences.get("crt_16mhz") == "1";
+    launch.crt_15khz = preferences.get("crt_15khz") == "1";
+    const auto saved_boot_target = preferences.get("compat_boot_target", "0");
+    if (saved_boot_target.size() == 1 && saved_boot_target[0] >= '0' && saved_boot_target[0] <= '3')
+        launch.compat_boot_target = unsigned(saved_boot_target[0] - '0');
+#endif
     launch.joystick_enabled = preferences.get("joystick") != "0";
     for (unsigned player = 0; player < launch.joystick_devices.size(); ++player)
         launch.joystick_devices[player] = preferences.get("joy" + std::to_string(player + 1), "auto");
@@ -2317,7 +2457,7 @@ int main(int argc, char** argv)
         return 2;
     }
     const auto kanji_path = std::filesystem::u8path(argv[3]);
-    const auto font = load(kanji_path);
+    auto font = load(kanji_path);
     if (font.size() < kanji_rom_size)
         return sdl_startup_error("Expected a 256 KiB KANJI ROM.\n" + kanji_path.u8string());
     auto dictionary_path = settings_path.parent_path() / "DICT.ROM";
@@ -2333,6 +2473,13 @@ int main(int argc, char** argv)
             return sdl_startup_error("Expected a 256 KiB DICT.ROM.\n" + dictionary_path.u8string());
     }
     SdlTerminal terminal(font.data());
+#ifndef __EMSCRIPTEN__
+    for (unsigned i = 0; i < 2; ++i) {
+        const std::string key = i ? "kanji_rom" : "ipl_rom";
+        terminal.rom_override_paths[i] = preferences.get(key);
+        terminal.rom_override_enabled[i] = preferences.get(key + "_enabled", terminal.rom_override_paths[i].empty() ? "0" : "1") == "1";
+    }
+#endif
     terminal.hdd_write_protected = launch.hdd_readonly;
     terminal.fdd_write_protected = launch.fdd_readonly;
     terminal.disable_m1_wait = preferences.get("disable_m1_wait") == "1";
@@ -2362,10 +2509,33 @@ int main(int argc, char** argv)
     terminal.restore_window_scale(preferences.get("window_scale_percent"));
 #endif
     int result;
+#ifndef __EMSCRIPTEN__
+    std::string selected_ipl = argv[1], selected_kanji = argv[3];
+#endif
     do {
         result = run_emulator(argc, argv, launch, preferences, cassette, terminal, font, dictionary);
         if (!preferences.save())
             std::fputs("Could not save mz2500-sdl.ini next to the executable.\n", stderr);
+#ifndef __EMSCRIPTEN__
+        if (result == sdl_restart) {
+            // Only menu changes replace active ROMs; command-line overrides survive ordinary resets.
+            if (launch.rom_settings_pending[0]) {
+                selected_ipl = terminal.rom_override_enabled[0] ? preferences.get("ipl_rom") : (executable_directory / "roms/IPL.ROM").u8string();
+                if (load(std::filesystem::u8path(selected_ipl)).size() != 32768)
+                    return sdl_startup_error("Selected IPL ROM is unavailable or has a different size.");
+                argv[1] = selected_ipl.data();
+            }
+            if (launch.rom_settings_pending[1]) {
+                selected_kanji = terminal.rom_override_enabled[1] ? preferences.get("kanji_rom") : (executable_directory / "roms/KANJI.ROM").u8string();
+                const auto replacement = load(std::filesystem::u8path(selected_kanji));
+                if (replacement.size() != 262144) return sdl_startup_error("Selected KANJI ROM is unavailable or has a different size.");
+                // Keep the backing allocation stable: SdlTerminal holds its data pointer.
+                std::copy(replacement.begin(), replacement.end(), font.begin());
+                argv[3] = selected_kanji.data();
+            }
+            launch.rom_settings_pending = {};
+        }
+#endif
     } while (result == sdl_restart);
     return result;
 }

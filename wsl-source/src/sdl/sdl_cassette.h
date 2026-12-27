@@ -22,7 +22,9 @@ public:
         for (auto& ch : suffix) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
         if (suffix == ".mzt") {
             std::vector<std::int16_t> replacement;
-            if (!mzt_tape::read(filename, replacement)) return false;
+            mzt_tape::BootRecord first;
+            if (!mzt_tape::read(filename, replacement, &first)) return false;
+            std::swap(boot_record, first);
             voice.clear();
             mzt = true;
             install(replacement, mzt_tape::sample_rate);
@@ -82,6 +84,23 @@ public:
     bool inserted() const { return !samples.empty(); }
     bool moving() const { return transport != Transport::Stop; }
     bool playing() const { return transport == Transport::Play; }
+    bool load_boot_record(std::vector<std::uint8_t>& ram, std::uint64_t tick)
+    {
+        if (!playing_mzt() || searching || manual_target || ram.size() < 0x20000) return false;
+        advance(tick);
+        const auto& h = boot_record.header;
+        const auto& body = boot_record.body;
+        // Only at the start of the first leader. Nonstandard loads use pulses.
+        if (position > std::uint64_t(rate) * clock / 1000 || h[0] != 1 ||
+            h[20] || h[21] || h[22] || h[23] || body.empty() || body.size() > 32768 ||
+            body.size() != h[18]+256u*h[19] || boot_record.end_sample > samples.size()) return false;
+        std::copy(h.begin(), h.end(), ram.begin()+0x1f000);
+        std::copy(body.begin(), body.end(), ram.begin());
+        position = std::uint64_t(boot_record.end_sample) * clock;
+        signal = false;
+        return true;
+    }
+
     bool playing_mzt() const { return mzt && playing(); }
     std::uint64_t position_ms() const { return rate ? position / clock * 1000 / rate : 0; }
     std::uint64_t duration_ms() const { return rate ? std::uint64_t(samples.size()) * 1000 / rate : 0; }
@@ -294,5 +313,6 @@ private:
     Transport transport = Transport::Stop;
     bool signal = false;
     bool searching = false;
+    mzt_tape::BootRecord boot_record;
     bool mzt = false;
 };

@@ -12,7 +12,13 @@ inline constexpr unsigned sample_rate = 48000;
 
 // MZ-80B/2000 tape encoding. Each byte starts with a long pulse and
 // sends its eight bits MSB first. The checksum counts set data bits.
-inline bool read(const char* filename, std::vector<std::int16_t>& samples)
+struct BootRecord {
+    std::array<std::uint8_t,128> header{};
+    std::vector<std::uint8_t> body;
+    std::size_t end_sample = 0;
+};
+
+inline bool read(const char* filename, std::vector<std::int16_t>& samples, BootRecord* first = nullptr)
 {
     std::ifstream input(std::filesystem::u8path(filename), std::ios::binary);
     if (!input) return false;
@@ -64,6 +70,11 @@ inline bool read(const char* filename, std::vector<std::int16_t>& samples)
         block(header, 22000, 40);
         pulse(true, 3);
         block(body, 11000, 20);
+        if (first && !first->end_sample) {
+            first->header = header;
+            first->body.swap(body);
+            first->end_sample = samples.size();
+        }
     }
     if (input.bad() || samples.empty()) return false;
     samples.insert(samples.end(), sample_rate / 10, -12000);

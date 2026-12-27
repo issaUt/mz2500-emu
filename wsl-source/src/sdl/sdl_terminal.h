@@ -36,7 +36,7 @@
 
 enum class SdlMenu { None, File, FD1, FD2, FD3, FD4, HD1, HD2, Cmt, Ext, Option };
 enum class SdlSetting { HardDisk, EjectHardDisk, ToggleHddProtection, ToggleFddProtection, ToggleHost, ToggleMidi, IplReset, Reset,
-    InsertTape, PlayTape, StopTape, RewindTape, FastForwardTape, EjectTape, NextTapeMarker, PreviousTapeMarker, BootMode, ToggleEmmExpansion, SaveState, LoadState, Debugger, New2D, New2DD, ConnectSerial, DisconnectSerial, ListenSerial };
+    InsertTape, PlayTape, StopTape, RewindTape, FastForwardTape, EjectTape, NextTapeMarker, PreviousTapeMarker, BootMode, ToggleEmmExpansion, SaveState, LoadState, Debugger, New2D, New2DD, ConnectSerial, DisconnectSerial, ListenSerial, SelectIplRom, SelectKanjiRom, ToggleIplRom, ToggleKanjiRom, CrtMode, CompatBootDefault, CompatBootOnce };
 
 enum class SdlTapeAudio { Right, Stereo, Muted };
 
@@ -53,6 +53,13 @@ struct RasterText {
 class SdlTerminal {
 public:
     std::string loaded_ipl_revision;
+    bool crt_15khz = false;
+    bool virtual16 = false, requested_virtual16 = false;
+    bool requested_crt_15khz = false;
+    unsigned compat_boot_target = 0;
+    bool compat_boot_available = false, compat_boot_restart_pending = false;
+    std::array<bool, 2> rom_override_enabled{};
+    std::array<std::string, 2> rom_override_paths;
     void set_ipl_revision(std::string revision) {
         loaded_ipl_revision = std::move(revision);
 #ifdef __EMSCRIPTEN__
@@ -223,6 +230,7 @@ public:
         render_text(text.text, font, pixels, origin, text.pcg, text.short_font, text.columns,
             text.vertical_scroll, (text.mode & 0x10) != 0, text.display,
             inspect_page ? 4 : text.mode, text.blink, false, nullptr, expanded ? &palette : nullptr);
+        apply_crt_scanlines(pixels, crt_15khz);
     }
     void reset_machine_output()
     {
@@ -337,6 +345,17 @@ public:
         return feed.read(column) & keyboard.read(column) & web_keyboard.read(column);
 #else
         return feed.read(column) & keyboard.read(column);
+#endif
+    }
+    unsigned held_boot_keys() const {
+        unsigned result = (!(keyboard_port(0x55)&1) ? 1u : 0u) |
+            (!(keyboard_port(0x53)&2) ? 2u : 0u) | (!(keyboard_port(0x54)&0x40) ? 4u : 0u);
+#ifdef __EMSCRIPTEN__
+        return result | unsigned(EM_ASM_INT({return Module.bootHeldKeys?.()??0;}));
+#else
+        const auto* physical = SDL_GetKeyboardState(nullptr);
+        return result | (physical[SDL_SCANCODE_H] ? 1u : 0u) |
+            (physical[SDL_SCANCODE_SPACE] ? 2u : 0u) | (physical[SDL_SCANCODE_F] ? 4u : 0u);
 #endif
     }
 #ifdef __EMSCRIPTEN__
@@ -514,6 +533,13 @@ public:
             if (debugger_event && debugger_event(event)) {set_mouse_capture(false);continue;}
             joysticks.handle(event);
 #ifndef __EMSCRIPTEN__
+            if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_RIGHT && compat_boot_available) {
+                const SDL_Point point{event.button.x,event.button.y};
+                if (SDL_PointInRect(&point,&ipl_button)) {
+                    if (!settings(SdlMenu::Option,mount_floppy,apply_setting,true)) return 0;
+                    return 1;
+                }
+            }
             if (event.type == SDL_MOUSEBUTTONUP && event.button.button == SDL_BUTTON_LEFT) {
                 const SDL_Point point{event.button.x, event.button.y};
                 const bool ipl_reset = SDL_PointInRect(&point, &ipl_button);
@@ -628,6 +654,8 @@ public:
 #endif
         if (draw) {
             raster_until(text, graphics, text_height, 0);
+            // A 200-line CRT exposes one sampled line, doubled only for the host window.
+            apply_crt_scanlines(rgb.data(), crt_15khz);
             if (!present_frame(rgb.data())) return -1;
             execution_rate.presented();
         }
@@ -740,6 +768,8 @@ private:
 #ifdef MZ2500_CORE_VERSION
         title += " - Core v" MZ2500_CORE_VERSION;
 #endif
+        if (virtual16) title += " | CRTC 16MHz";
+        else if (crt_15khz) title += " | CRT 15kHz";
         if (!loaded_ipl_revision.empty()) title += " | IPLC: " + loaded_ipl_revision.substr(11);
         char timing[64];
         const unsigned target = tape_fast_load ? 0 : speed_percent;
@@ -1005,7 +1035,7 @@ private:
     }
 
     template<class MountFloppy, class ApplySetting>
-    bool settings(SdlMenu menu, MountFloppy mount_floppy, ApplySetting apply_setting)
+    bool settings(SdlMenu menu, MountFloppy mount_floppy, ApplySetting apply_setting, bool once_boot = false)
     {
         set_mouse_capture(false);
         const std::array<unsigned, 5> speeds{50, 100, 200, 400, 0};
@@ -1015,6 +1045,9 @@ private:
         int new_disk_choice = 0;
         int joystick_player = -1;
         bool choosing_boot_mode = false;
+        bool choosing_rom = false;
+        bool choosing_crt = false;
+        bool choosing_compat_boot = once_boot;
         bool choosing_size = false, choosing_clock = false, choosing_skip = false;
         constexpr std::array<unsigned, 6> cpu_clocks{4000000,6000000,8000000,12000000,16000000,24000000};
         bool choosing_sound = false;
@@ -1050,7 +1083,7 @@ private:
             const bool hd = menu == SdlMenu::HD1 || menu == SdlMenu::HD2;
             const unsigned drive = fd ? unsigned(menu) - unsigned(SdlMenu::FD1) :
                 hd ? unsigned(menu) - unsigned(SdlMenu::HD1) : 0;
-            std::array<std::string_view, 18> choices{};
+            std::array<std::string_view, 19> choices{};
 #ifdef _WIN32
             const std::string serial_label = "RS-232C: " +
                 (serial_port.empty() ? std::string("Disconnected") :
@@ -1095,9 +1128,13 @@ private:
                 "Joystick input",
                 "JOY1 device...", "JOY2 device..."};
             if (menu == SdlMenu::Option) {
+                choices[13]="CRT H/L (IPL Reset)...";
+                choices[14]="IPL boot target...";
 #ifndef __EMSCRIPTEN__
                 choices[0]="Frame Skip...";
                 choices[11]="Window Size...";
+                choices[12]="ROM settings...";
+                choices[13]="CRT H/L (IPL Reset)...";
 #endif
                 choices[7]="Mouse capture (Ctrl+Enter)";
                 checked[7]=mouse_captured();
@@ -1154,7 +1191,10 @@ private:
                 }
             } else
 #endif
-            if (choosing_state) {
+            if (choosing_compat_boot) {
+                choices = {"AUTO", "HDD direct (H)", "SASI menu (SPACE)", "Select FD (F)"};
+                checked = {}; checked[compat_boot_target] = true;
+            } else if (choosing_state) {
                 choices = {};
                 checked = {};
                 std::copy(state_labels.begin(), state_labels.end(), choices.begin());
@@ -1174,6 +1214,16 @@ private:
                 choices = {"CPU 4 MHz", "CPU 6 MHz", "CPU 8 MHz", "CPU 12 MHz", "CPU 16 MHz", "CPU 24 MHz"};
                 checked = {};
                 for (unsigned i=0;i<cpu_clocks.size();++i) checked[i]=z80_hz==cpu_clocks[i];
+            } else if (choosing_crt) {
+                choices = {"24kHz / H (400 lines)", "15kHz / L (200 lines)"};
+                checked = {};
+                if (boot_mode) choices[2] = "CRTC 16MHz mode (test)";
+                checked[boot_mode && requested_virtual16 ? 2 : requested_crt_15khz ? 1 : 0] = true;
+            } else if (choosing_rom) {
+                choices = {"IPL ROM override", "KANJI ROM override", "Select IPL ROM...", "Select KANJI ROM..."};
+                checked = {};
+                checked[0] = rom_override_enabled[0];
+                checked[1] = rom_override_enabled[1];
             } else if (choosing_boot_mode) {
                 choices = {"MZ-2500", "MZ-2000", "MZ-80B"};
                 checked = {};
@@ -1321,6 +1371,10 @@ private:
             if (choosing_state && status.empty()) {
                 std::snprintf(menu_status.data(), menu_status.size(), "%s",
                     saving_state ? "Save State: select a slot (#0-#9)." : "Load State: select a slot (#0-#9).");
+            } else if (choosing_rom && status.empty()) {
+                const auto index = highlighted >= 0 ? unsigned(highlighted) % 2 : 0;
+                std::snprintf(menu_status.data(), menu_status.size(), "%s", rom_override_paths[index].empty()
+                    ? "Unchecked: use roms defaults. Changes apply on IPL Reset." : rom_override_paths[index].c_str());
             } else if (choosing_boot_mode) {
                 std::snprintf(menu_status.data(), menu_status.size(), "Choose boot mode. IPL Reset applies it.");
             } else if (choosing_sound) {
@@ -1524,6 +1578,12 @@ private:
                     highlighted = 0;
                     continue;
                 }
+                if (key == SDL_SCANCODE_ESCAPE && choosing_compat_boot) {
+                    if (once_boot) break;
+                    choosing_compat_boot=false; highlighted=14; continue;
+                }
+                if (key == SDL_SCANCODE_ESCAPE && choosing_crt) { choosing_crt = false; highlighted = 13; continue; }
+                if (key == SDL_SCANCODE_ESCAPE && choosing_rom) { choosing_rom = false; highlighted = 12; continue; }
                 if (key == SDL_SCANCODE_ESCAPE && choosing_boot_mode) {
                     choosing_boot_mode = false;
                     highlighted = 12;
@@ -1560,6 +1620,7 @@ private:
                     const auto next = menu_at(x);
                     if (next == SdlMenu::None || next == menu) break;
                     menu = next;
+                    choosing_rom = choosing_crt = choosing_compat_boot = once_boot = false;
                     choosing_boot_mode = false;
                     choosing_size = choosing_clock = choosing_skip = false;
                     choosing_sound = false;
@@ -1603,7 +1664,7 @@ private:
                 }
                 continue;
             }
-            if (menu == SdlMenu::Option && choice == serial_option) {
+            if (!choosing_crt && menu == SdlMenu::Option && choice == serial_option) {
                 choosing_serial = true;
                 choosing_serial_port = false;
                 serial_listen_available = !com0com_listener::setup_path().empty();
@@ -1630,6 +1691,24 @@ private:
                 z80_hz = cpu_clocks[choice];
                 choosing_clock = false;
                 highlighted = 0;
+            } else if (choosing_compat_boot) {
+                status=apply_setting(once_boot?SdlSetting::CompatBootOnce:SdlSetting::CompatBootDefault,unsigned(choice),nullptr);
+                if(once_boot && compat_boot_restart_pending)break;
+                if(!once_boot){choosing_compat_boot=false;highlighted=14;}
+            } else if (choosing_crt) {
+                const bool previous = requested_crt_15khz, old16 = requested_virtual16;
+                status = apply_setting(SdlSetting::CrtMode, unsigned(choice), nullptr);
+                if (old16 != requested_virtual16 || previous != requested_crt_15khz) break;
+            } else if (choosing_rom) {
+#ifndef __EMSCRIPTEN__
+                const unsigned index = unsigned(choice) % 2;
+                const bool selecting = choice >= 2 || (!rom_override_enabled[index] && rom_override_paths[index].empty());
+                std::string selected;
+                if (selecting) { selected = choose_image(false, false, false, false, true); if (selected.empty()) continue; }
+                const auto action = selecting ? (index ? SdlSetting::SelectKanjiRom : SdlSetting::SelectIplRom)
+                    : (index ? SdlSetting::ToggleKanjiRom : SdlSetting::ToggleIplRom);
+                status = apply_setting(action, 0, selecting ? selected.c_str() : nullptr);
+#endif
             } else if (choosing_boot_mode) {
                 status = apply_setting(SdlSetting::BootMode, unsigned(choice), nullptr);
 #ifndef __EMSCRIPTEN__
@@ -1770,11 +1849,20 @@ private:
             else if (menu == SdlMenu::Option && choice == 0) {
                 choosing_skip = true;
                 highlighted = int(frame_divisor);
+            } else if (menu == SdlMenu::Option && choice == 12) {
+                choosing_rom = true;
+                highlighted = -1;
+                status = {};
             } else if (menu == SdlMenu::Option && choice == 11) {
                 choosing_size = true;
                 highlighted = std::max(0, window_size::current(window, text_width, text_height + menu_height + status_height));
             }
 #endif
+            else if(menu==SdlMenu::Option && choice==13){ choosing_crt=true; highlighted=requested_crt_15khz?1:0; status={}; }
+            else if(menu==SdlMenu::Option && choice==14){
+                if(!compat_boot_available)status="Requires compatible IPL in MZ-2500 mode.";
+                else {choosing_compat_boot=true;highlighted=int(compat_boot_target);status={};}
+            }
             else if(menu==SdlMenu::Option && (choice==8||choice==9)){mouse_iocs=choice==8;}
             else if(menu==SdlMenu::Option && choice==10){
                 slash_ime.pending=false;
@@ -1821,7 +1909,7 @@ private:
         }
     }
 #ifndef _WIN32
-    std::string choose_image(bool floppy, bool tape = false, bool = false, bool text_file = false)
+    std::string choose_image(bool floppy, bool tape = false, bool = false, bool text_file = false, bool rom_file = false)
     {
         namespace fs = std::filesystem;
         struct Entry {
@@ -1850,7 +1938,7 @@ private:
                 } else if (item.is_regular_file(item_error)) {
                     auto suffix = item.path().extension().string();
                     for (auto& ch : suffix) if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
-                    if (text_file || suffix == extension || (tape && suffix == ".mzt")) entries.push_back({item.path(), false});
+                    if (rom_file || text_file || suffix == extension || (tape && suffix == ".mzt")) entries.push_back({item.path(), false});
                 }
             }
             std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
@@ -1866,7 +1954,7 @@ private:
             const int count = static_cast<int>(entries.size());
             SDL_SetRenderDrawColor(renderer, 24, 34, 45, 255);
             SDL_RenderClear(renderer);
-            draw_label(12, 8, text_file ? "Select ASCII text file" : tape ? "Select WAV or MZT tape" : floppy ? "Select D88 image" : "Select HDD image");
+            draw_label(12, 8, rom_file ? "Select ROM image" : text_file ? "Select ASCII text file" : tape ? "Select WAV or MZT tape" : floppy ? "Select D88 image" : "Select HDD image");
             draw_label(12, 34, directory.u8string());
             for (int row = 0; row < page_rows && first + row < count; ++row) {
                 const auto index = first + row;
@@ -1937,7 +2025,7 @@ private:
     }
     std::filesystem::path floppy_directory, hard_disk_directory, tape_directory, text_directory;
 #else
-    std::string choose_image(bool floppy, bool tape = false, bool saving = false, bool text_file = false)
+    std::string choose_image(bool floppy, bool tape = false, bool saving = false, bool text_file = false, bool rom_file = false)
     {
         std::array<wchar_t, 32768> path{};
         SDL_SysWMinfo info{};
@@ -1945,7 +2033,7 @@ private:
         OPENFILENAMEW picker{};
         picker.lStructSize = sizeof(picker);
         if (SDL_GetWindowWMInfo(window, &info)) picker.hwndOwner = info.info.win.window;
-        picker.lpstrFilter = text_file ? L"ASCII text\0*.txt;*.bas;*.sl;*.asm\0All files\0*.*\0" : tape ? L"CMT tape (WAV, MZT)\0*.wav;*.mzt\0All files\0*.*\0" :
+        picker.lpstrFilter = rom_file ? L"ROM image\0*.rom\0All files\0*.*\0" : text_file ? L"ASCII text\0*.txt;*.bas;*.sl;*.asm\0All files\0*.*\0" : tape ? L"CMT tape (WAV, MZT)\0*.wav;*.mzt\0All files\0*.*\0" :
             floppy ? L"D88 image\0*.d88\0All files\0*.*\0" :
             L"HDD image\0*.hdd\0All files\0*.*\0";
         picker.lpstrFile = path.data();

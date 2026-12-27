@@ -1,4 +1,6 @@
-# WSL版のビルドと起動
+# Core v0.1.7 WSL版のビルドと起動
+
+起動後のCRT切り替えとROMの個別指定は[SDL版の設定](README.md#sdl-settings)を参照してください。
 
 Ubuntu on WSLのシェルで実行します。ウィンドウを表示するにはWSLgなどのGUI環境が必要です。ビルドとテストにROMやディスクイメージは不要です。
 
@@ -26,3 +28,5 @@ MZ2500_HDD_IMAGE=/path/to/system.hdd sh ./run.sh
 メディアの交換には各ドライブのメニューを使います。IPLから起動し直すには **FILE → IPL Reset** またはステータスバーの **IPL** を押します。HDDのマウントと書き込み保護は、実行ファイルの隣に作られる `mz2500-sdl.ini` に保存されます。
 
 PICO FILE／MIDIの利用には対応する外部ヘルパーが必要です。ヘルパーを別途用意した場合は、`MZ2500_FILE_HELPER`／`MZ2500_MIDI_HELPER` に実行ファイルのパスを指定できます。
+
+`run.sh` は起動時に作業ディレクトリの `roms/IPL.ROM` と `roms/KANJI.ROM` を引数で指定します。これらはINIの設定より優先されます。起動後に **OPTION → ROM settings...** から変更した場合は、次の **IPL Reset** で反映します。

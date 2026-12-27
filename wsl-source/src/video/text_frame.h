@@ -13,6 +13,16 @@ inline constexpr unsigned pcg_size = 4 * pcg_bank_size;
 using TextRgb = std::array<unsigned, 3>;
 using TextPalette = std::array<TextRgb, 8>;
 
+// The host surface is always 400 rows. A 200-line CRT samples its even rows;
+// duplicate those samples only after text/graphics/raster composition is done.
+inline void apply_crt_scanlines(std::uint8_t* pixels, bool crt_15khz)
+{
+    if (!crt_15khz) return;
+    for (unsigned y = 0; y < text_height; y += 2)
+        std::copy_n(pixels + y * text_width * 3, text_width * 3,
+            pixels + (y + 1) * text_width * 3);
+}
+
 struct TextDisplayWindow {
     int start = 0;
     int end = text_height;

@@ -151,4 +151,31 @@ int main()
     gate.begin_row(0);
     if (!positions(0, true)) return 19; // The next picture starts afresh.
     }
+
+    // The existing 24kHz path must retain all 400 independent rows, including
+    // both halves of VRAM, when a SAD2 split and fine scroll are combined.
+    for (unsigned mode : {3u, 0x93u}) for (unsigned fine : {0u, 3u}) {
+        auto storage = std::make_unique<GraphicsFrame>();
+        auto& full = *storage;
+        const auto set = [&](unsigned reg,unsigned value){full.select(reg);full.write_register(value);};
+        const auto addr = [&](unsigned reg,unsigned value){set(reg,value&255);set(reg+1,value>>8);};
+        set(14,mode);set(24,15);addr(10,400);addr(18,0x7fff);
+        addr(16,0);addr(20,10*80);addr(22,200);set(15,fine);
+        for(unsigned y=0;y<400;++y){
+            const unsigned a=y*80+y/8;
+            full.write(0x20|((a&0x2000)?1:0)|((a&0x4000)?8:0),a&0x1fff,1u<<(y%8));
+        }
+        for(unsigned y=0;y<400;++y)full.begin_row(y);
+        if(!full.render(picture.data()))return 20;
+        const auto before=picture;
+        apply_crt_scanlines(picture.data(),false);
+        if(picture!=before)return 21;
+        for(unsigned y=0;y<400;++y){
+            const unsigned source=y<200?y:y-190;
+            const unsigned x=source+(y<200?fine:0);
+            const auto at=(y*text_width+x)*3;
+            if(picture[at] || picture[at+1] || picture[at+2]!=127)return 22;
+            if(picture[at+3] || picture[at+4] || picture[at+5])return 23;
+        }
+    }
 }
