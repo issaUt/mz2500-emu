@@ -14,9 +14,9 @@ ho-oginoさんの開発されている SLANGクロスコンパイラと シャ�
 
 今後は、SLANGやBASIC-M25向けのコンパイラ、MMLコンパイラ、画像変換などのツールから、生成したデータをエミュレータで試すまでの手順をつなげていく予定です。
 
-## Core v0.1.7-r1 / Web v0.1.8-r1
+## Core v0.1.7-r2 / Web v0.1.8-r2
 
-Windows・WSL版では、**OPTION** からCRTのH／L切り替えとROMの個別指定ができます。CRT設定を変更するとIPLから再起動します。詳しくは[SDL版の設定](manual/README.md#sdl-settings)をご覧ください。
+Windows・WSL版では、**OPT** からCRTのH／L切り替えとROMの個別指定ができます。CRT設定を変更するとIPLから再起動します。詳しくは[SDL版の設定](manual/README.md#sdl-settings)をご覧ください。
 
 | 版 | 配布内容 |
 | --- | --- |
@@ -32,7 +32,7 @@ Web版には互換IPL ROMと互換フォントROMを同梱しています。Wind
 
 ROM未指定時は内蔵互換ROMを使用します。「ROM設定」を開き、「参照」で別の互換ROMや利用者所有のROMを指定できます。IPLとフォントは独立して差し替え可能で、各項目の「内蔵互換ROM」で戻せます。選択したROMはブラウザ内で読み込み、サーバーへ送信しません。
 
-Web版の内蔵互換IPLは `IPLC: 0.1.637` と表示されます。起動設定でCRTのH（24kHz）とL（15kHz）を選べます。互換IPLでの起動先指定とMZT直接起動については[Web版の使い方](manual/README.md#web版)をご覧ください。フォントはファイル名で確認できます。内蔵ROMでslashのFD版を起動でき、HDD版を使う場合は別途SASI ROMの指定が必要です。
+Web版では画面上部のバージョンを押すと、内蔵互換IPL（0.1.637）と互換フォント（0.1.2）の版を確認できます。起動設定でCRTのH（24kHz）とL（15kHz）を選べます。互換IPLでの起動先指定とMZT直接起動については[Web版の使い方](manual/README.md#web版)をご覧ください。「録画開始」で画面と音声を録画できます。内蔵ROMでslashのFD版を起動でき、HDD版を使う場合は別途SASI ROMの指定が必要です。
 
 
 ## 謝辞
@@ -46,6 +46,6 @@ Web版開発のきっかけをくださったho-oginoさん、実機の挙動を
 ## 公開リンク
 
 - [Web版を開く](https://issaut.github.io/mz2500-emu/web/)
-- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.7)
+- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.7-r2)
 - [WSL向けSDL版ソース](wsl-source/)
 - [変更履歴](ChangeLog.md)

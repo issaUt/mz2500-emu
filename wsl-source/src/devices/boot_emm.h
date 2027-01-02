@@ -7,22 +7,27 @@ class BootEmm {
 public:
     explicit BootEmm(unsigned kib) { ipl_reset(kib); }
 
+    // New allocation and explicit initialization share the same empty-disk format.
+    // Ordinary RESET/IPL RESET deliberately do not call this for unchanged capacity.
+    void initialize(unsigned kib)
+    {
+        bytes.assign(kib * 1024u, 0);
+        if (kib == 640 || kib == 1024) {
+            const bool large = kib == 1024;
+            auto* map = bytes.data() + 0xf00;
+            map[0] = large ? 1 : 0;
+            map[1] = map[2] = large ? 6 : 24;
+            map[5] = large ? 4 : 5;
+            map[255] = large ? 3 : 1;
+            bytes[0x1000] = 0x80; // end of empty root directory
+        }
+        block = 0;
+        accessed = false;
+    }
+
     void ipl_reset(unsigned kib)
     {
-        if (bytes.size() != kib * 1024u) {
-            bytes.assign(kib * 1024u, 0);
-            if (kib == 640 || kib == 1024) {
-                // Record 15: format, first cluster, used and total (LE16),
-                // then the number of 256-byte records per cluster minus one.
-                const bool large = kib == 1024;
-                auto* map = bytes.data() + 0xf00;
-                map[0] = large ? 1 : 0;
-                map[1] = map[2] = large ? 6 : 24;
-                map[5] = large ? 4 : 5;
-                map[255] = large ? 3 : 1;
-                bytes[0x1000] = 0x80; // end of empty root directory
-            }
-        }
+        if (bytes.size() != kib * 1024u) initialize(kib);
         block = 0;
         accessed = false;
     }

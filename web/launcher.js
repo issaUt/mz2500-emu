@@ -1432,9 +1432,7 @@
             const revision = ipl.bytes && window.readIplRevision(ipl.bytes);
             compatBootSupported=Number(bootMode.value)===0&&supportsCompatBoot(revision);
             compatBootTarget.disabled=!compatBootSupported;
-            document.querySelector("#ipl-revision").textContent =
-                ipl.loading ? " / IPL: 読み込み中" : !ipl.bytes ? " / IPL: 未設定" :
-                revision ? " / IPLC: " + revision.slice(11) : "";
+
         }
         for (const item of media) {
             const indicator = document.getElementById(`${item.id}-state`);
@@ -1798,7 +1796,22 @@
     };
     feedStop.onclick = () => { stopFeed = true; screen.focus(); };
 
+    let loadedIplRevision = "", loadedFontRevision = "";
+    function showVersionInformation() {
+        const ipl = media.find(item => item.id === "ipl"), kanji = media.find(item => item.id === "kanji");
+        window.openRomVersionInformation({
+            webVersion: document.querySelector(".web-version").firstChild.textContent.trim(),
+            coreVersion: document.querySelector("#core-version").textContent.replace(/^\s*\/\s*/, "").trim(),
+            iplName: ipl.name || "未設定", kanjiName: kanji.name || "未設定",
+            iplRevision: running ? loadedIplRevision : ipl.bytes && readIplRevision(ipl.bytes),
+            fontRevision: running ? loadedFontRevision : undefined,
+            fontBytes: kanji.bytes,
+        });
+    }
+    document.querySelector("#version-info-open").addEventListener("click", showVersionInformation);
     window.Module = {
+        versionInformation: showVersionInformation,
+        fontRevision(revision) { loadedFontRevision = revision; },
         compatBootTarget:()=>Number(compatBootTarget.value),
         setCompatBootTarget(value){compatBootTarget.value=String(value);saveCompatBootTarget();},
         compatBootAvailable(available){compatBootSupported=available;compatBootTarget.disabled=!available;iplReset.title=available?"右クリック・長押し: 今回だけの起動先":"IPLリセット";},
@@ -1807,10 +1820,7 @@
         compatBootResult(message){status.textContent=message;},
         crtMode() { return Number(crtMode.value) | (virtual16.checked ? 2 : 0); },
         setCrtMode(value) { virtual16.checked = !!(value & 2); saveVirtual16(); crtMode.value = value & 1 ? "1" : "0"; saveCrtMode(); },
-        iplRevision(revision) {
-            document.querySelector("#ipl-revision").textContent =
-                revision ? " / IPLC: " + revision.slice(11) : "";
-        },
+        iplRevision(revision) { loadedIplRevision = revision; },
         feedRequest() {
             if (stopFeed) { stopFeed = false; feedBytes = undefined; return -1; }
             return feedBytes?.length || 0;
@@ -1948,6 +1958,20 @@
         },
         setMonitorMode(mode) {
             try { localStorage.setItem("monitor-mode", String(mode)); } catch {}
+        },
+        prepareEmmReset(bytes, kib, sharedActive) {
+            if (!running || emmBusy || emmRequest || pending || stateOperation) return -1;
+            const size = kib === 1024 ? "1 MB" : "640 KB";
+            const message = "通常EMM（" + size + "）を初期化してIPL再起動しますか？通常EMMの全データが消去されます。" +
+                (sharedMounted ? "共有用EMMの内容は保持し、通常EMMに切り替えて再起動します。交換フォルダのファイルは変更しません。" : "");
+            if (!window.confirm(message)) return 0;
+            // In compatibility modes the shared disk may be selected but not mapped.
+            if (sharedMounted && sharedActive) sharedEmm = bytes.slice();
+            sharedMounted = false;
+            ordinaryEmm = undefined;
+            emmStatus.textContent = "通常EMMを初期化してIPL再起動します。共有用EMMは保持されます。";
+            updateEmmPanel();
+            return 1;
         },
         confirmEmmChange(enabled) {
             const size = enabled ? "1 MB" : "640 KB";

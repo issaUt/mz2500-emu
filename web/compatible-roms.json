@@ -6,7 +6,7 @@
       "name": "IPL_COMPAT.ROM"
     },
     "kanji": {
-      "url": "roms/compat/KANJI_COMPAT.ROM",
+      "url": "roms/compat/KANJI_COMPAT.ROM?v=0.1.2-1cd3159c",
       "name": "KANJI_COMPAT.ROM"
     }
   }

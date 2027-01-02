@@ -34,9 +34,9 @@
 #include <ime.h>
 #endif
 
-enum class SdlMenu { None, File, FD1, FD2, FD3, FD4, HD1, HD2, Cmt, Ext, Option };
+enum class SdlMenu { None, File, FD1, FD2, FD3, FD4, HD1, HD2, Cmt, Ext, Option, Help };
 enum class SdlSetting { HardDisk, EjectHardDisk, ToggleHddProtection, ToggleFddProtection, ToggleHost, ToggleMidi, IplReset, Reset,
-    InsertTape, PlayTape, StopTape, RewindTape, FastForwardTape, EjectTape, NextTapeMarker, PreviousTapeMarker, BootMode, ToggleEmmExpansion, SaveState, LoadState, Debugger, New2D, New2DD, ConnectSerial, DisconnectSerial, ListenSerial, SelectIplRom, SelectKanjiRom, ToggleIplRom, ToggleKanjiRom, CrtMode, CompatBootDefault, CompatBootOnce };
+    InsertTape, PlayTape, StopTape, RewindTape, FastForwardTape, EjectTape, NextTapeMarker, PreviousTapeMarker, BootMode, ToggleEmmExpansion, InitializeEmm, SaveState, LoadState, Debugger, New2D, New2DD, ConnectSerial, DisconnectSerial, ListenSerial, SelectIplRom, SelectKanjiRom, ToggleIplRom, ToggleKanjiRom, CrtMode, CompatBootDefault, CompatBootOnce };
 
 enum class SdlTapeAudio { Right, Stereo, Muted };
 
@@ -53,6 +53,13 @@ struct RasterText {
 class SdlTerminal {
 public:
     std::string loaded_ipl_revision;
+    std::string loaded_font_revision;
+    void set_font_revision(std::string revision) {
+        loaded_font_revision = std::move(revision);
+#ifdef __EMSCRIPTEN__
+        EM_ASM({Module.fontRevision?.(UTF8ToString($0));}, loaded_font_revision.c_str());
+#endif
+    }
     bool crt_15khz = false;
     bool virtual16 = false, requested_virtual16 = false;
     bool requested_crt_15khz = false;
@@ -770,7 +777,6 @@ private:
 #endif
         if (virtual16) title += " | CRTC 16MHz";
         else if (crt_15khz) title += " | CRT 15kHz";
-        if (!loaded_ipl_revision.empty()) title += " | IPLC: " + loaded_ipl_revision.substr(11);
         char timing[64];
         const unsigned target = tape_fast_load ? 0 : speed_percent;
         if (target) std::snprintf(timing, sizeof(timing), " | CPU %.0fMHz / x%.2g / ", z80_hz / 1000000.0, target / 100.0);
@@ -794,7 +800,7 @@ private:
 #ifndef __EMSCRIPTEN__
     unsigned displayed_machine_mode = 3;
 #endif
-    static constexpr std::array tab_edges{0, 84, 137, 190, 243, 296, 349, 402, 464, 522, 640};
+    static constexpr std::array tab_edges{0, 84, 137, 190, 243, 296, 349, 402, 464, 522, 584, 640};
     static constexpr int row_height = 24;
     bool cmt_active = false;
     bool emm_active = false;
@@ -1015,7 +1021,7 @@ private:
         const SDL_Rect bar{0, 0, text_width, menu_height};
         SDL_SetRenderDrawColor(renderer, 34, 45, 57, 255);
         SDL_RenderFillRect(renderer, &bar);
-        constexpr std::array labels{"FILE", "FD1", "FD2", "FD3", "FD4", "HD1", "HD2", "CMT", "EXT", "OPTION"};
+        constexpr std::array labels{"FILE", "FD1", "FD2", "FD3", "FD4", "HD1", "HD2", "CMT", "EXT", "OPT", "HELP"};
         for (unsigned i = 0; i < labels.size(); ++i) {
             const int left = tab_edges[i];
             if (int(active) == int(i) + 1) {
@@ -1044,6 +1050,15 @@ private:
         bool entering_path = false;
         int new_disk_choice = 0;
         int joystick_player = -1;
+        bool choosing_version = false;
+        std::vector<std::string> version_lines;
+#ifdef MZ2500_CORE_VERSION
+        version_lines.emplace_back("Core v" MZ2500_CORE_VERSION);
+#endif
+        version_lines.emplace_back(loaded_ipl_revision.empty() ? "IPL ROM: No version ID" :
+            "IPLC: " + loaded_ipl_revision.substr(11));
+        version_lines.emplace_back(loaded_font_revision.empty() ? "KANJI ROM: Unrecognized" :
+            "KANJIC: " + loaded_font_revision);
         bool choosing_boot_mode = false;
         bool choosing_rom = false;
         bool choosing_crt = false;
@@ -1091,6 +1106,7 @@ private:
 #endif
             constexpr std::string_view separator = "-";
             const auto selectable = [&](int i) {
+                if (choosing_version && i != int(version_lines.size())) return false;
 #ifdef _WIN32
                 if (choosing_serial && i == serial_listen && !serial_listen_available) return false;
 #endif
@@ -1118,12 +1134,13 @@ private:
                 separator, "Reset", "IPL Reset", separator, "Boot mode..."};
             else if (menu == SdlMenu::Ext) {
                 choices = {share_drive == SlashDrive::Hos ? "PICO FILE (HOS:)" :
-                    share_drive == SlashDrive::Host ? "PICO FILE (HOST:)" : "PICO FILE", "PICO MIDI", "EMM 1 MB Expansion"};
+                    share_drive == SlashDrive::Host ? "PICO FILE (HOST:)" : "PICO FILE", "PICO MIDI", "EMM 1 MB Expansion", separator, "Initialize EMM + IPL..."};
                 checked[0] = host_enabled;
                 checked[1] = midi_enabled;
                 checked[2] = emm_expansion;
             } else if (menu == SdlMenu::Cmt)
                 choices = {"Insert tape...", "Play", "Stop", "Rewind", "Fast forward", "APSS forward", "APSS backward", "Eject"};
+            else if (menu == SdlMenu::Help) choices = {"Version information..."};
             else choices = {"Window scale (reserved)", "Sound...",
                 "Joystick input",
                 "JOY1 device...", "JOY2 device..."};
@@ -1285,6 +1302,11 @@ private:
 #ifndef _WIN32
             if (fd || hd) choices[2] = "Enter path...";
 #endif
+            if (choosing_version) {
+                choices = {};
+                for (unsigned i = 0; i < version_lines.size(); ++i) choices[i] = version_lines[i];
+                choices[version_lines.size()] = "Close";
+            }
             const int count = int(choices.rend() - std::find_if(choices.rbegin(), choices.rend(),
                 [](std::string_view choice) { return !choice.empty(); }));
             std::string_view media_label;
@@ -1299,7 +1321,11 @@ private:
             const auto disk_name = disk ? disk->filename().u8string() : std::string{};
             if (disk) media_label = disk_name.empty() ? "Empty" : std::string_view(disk_name);
 #endif
-            const int panel_width = int(std::clamp(media_label.size() * 8 + 28, std::size_t(232), std::size_t(text_width)));
+            if (choosing_version) media_label = "Version information";
+            std::size_t label_width = media_label.size() * 8 + 28;
+            if (menu == SdlMenu::Help)
+                for (const auto label : choices) label_width = std::max(label_width, label.size() * 8 + 52);
+            const int panel_width = int(std::clamp(label_width, std::size_t(232), std::size_t(text_width)));
             const int left = std::min(tab_edges[unsigned(menu) - 1], int(text_width) - panel_width);
             const SDL_Rect viewport{0, menu_height, text_width, text_height};
             const int spacing = menu == SdlMenu::File && !choosing_state && !choosing_boot_mode ? 20 : row_height;
@@ -1578,6 +1604,7 @@ private:
                     highlighted = 0;
                     continue;
                 }
+                if (key == SDL_SCANCODE_ESCAPE && choosing_version) { choosing_version = false; highlighted = 0; continue; }
                 if (key == SDL_SCANCODE_ESCAPE && choosing_compat_boot) {
                     if (once_boot) break;
                     choosing_compat_boot=false; highlighted=14; continue;
@@ -1621,7 +1648,7 @@ private:
                     if (next == SdlMenu::None || next == menu) break;
                     menu = next;
                     choosing_rom = choosing_crt = choosing_compat_boot = once_boot = false;
-                    choosing_boot_mode = false;
+                    choosing_boot_mode = choosing_version = false;
                     choosing_size = choosing_clock = choosing_skip = false;
                     choosing_sound = false;
                     choosing_display = false;
@@ -1673,6 +1700,17 @@ private:
                 continue;
             }
 #endif
+            if (menu == SdlMenu::Help) {
+#ifdef __EMSCRIPTEN__
+                EM_ASM({Module.versionInformation?.();});
+                break;
+#else
+                if (choosing_version) break;
+                choosing_version = true;
+                highlighted = int(version_lines.size());
+                continue;
+#endif
+            }
             if (choosing_state) {
                 status = apply_setting(saving_state ? SdlSetting::SaveState : SdlSetting::LoadState,
                     unsigned(choice), nullptr);
@@ -1828,6 +1866,12 @@ private:
                     clear_audio();
                 }
             } else if (menu == SdlMenu::Ext) {
+                if (choice == 4) {
+                    const auto* result = apply_setting(SdlSetting::InitializeEmm, 0, nullptr);
+                    if (!result) break;
+                    status = result;
+                    continue;
+                }
                 constexpr std::array actions{SdlSetting::ToggleHost, SdlSetting::ToggleMidi, SdlSetting::ToggleEmmExpansion};
                 status = apply_setting(actions[choice], 0, nullptr);
             } else if (menu == SdlMenu::Cmt) {

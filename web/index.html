@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
-  <meta name="mz2500-wasm-sha256" content="c738d4e1bd2f12818de20cbcccf4fb379cb832d8f4adfc1d75e22386859e3e23">
+  <meta name="mz2500-wasm-sha256" content="2fc4fb8ab650669f1d27c632e58ebcb5ffbd8954676abf880ff565280c81f3f2">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>MZ-2500 Web</title>
   <style>
@@ -97,6 +97,10 @@
     #screen-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:6px; margin-top:6px; }
     #screen-tools #ime-bar { grid-column:1; align-items:flex-start; min-width:0; margin-top:0; }
     #screen-actions { grid-column:2; margin:0; justify-self:end; justify-content:flex-end; max-width:18em; }
+    #record-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+    #record-status { font-size:.8rem; overflow-wrap:anywhere; }
+    #record-toggle { padding:5px 10px; font-size:.85rem; white-space:nowrap; }
+    #record-toggle[aria-pressed=true] { background:#e9a5a5; }
     #mouse-capture-status { flex-basis:100%; font-size:.8rem; text-align:right; overflow-wrap:anywhere; }
     #mouse-capture-status:empty { display:none; }
     body.controls-docked #screen-actions { display: none; }
@@ -430,6 +434,11 @@
     .workspace-message h2 {font-size:1.25rem;margin-top:0;}
     .workspace-tool-active .key-flick-preview {display:none!important;}
     @media(max-width:600px){.workspace-tabs {gap:5px;margin-bottom:12px;}.workspace-tabs button {font-size:.68rem;padding:4px 3px;}}
+    .version-info-link { display:inline; padding:0; border:0; background:none; color:inherit; font:inherit; cursor:pointer; }
+    .version-info-link:hover { text-decoration:underline; }
+    .version-info-link:focus-visible { outline:2px solid #9bd2ff; }
+    .version-info-list { display:grid; grid-template-columns:auto 1fr; gap:.5rem 1rem; }
+    .version-info-list dd { margin:0; overflow-wrap:anywhere; }
     .fd-dialog { width:min(26rem,82vw); color:#eef5ff; background:#202b38; border:1px solid #516680; border-radius:10px; }
     .fd-dialog::backdrop { background:#0009; }
   </style>
@@ -439,7 +448,7 @@
 
   <section id="workspace-emulator" class="workspace-panel">
 
-  <h1>MZ-2500 Web <small class="web-version">Web v0.1.8-r1 <span id="core-version" hidden></span> <span id="ipl-revision" aria-live="polite"> / IPL: 未設定</span></small> <label id="tablet-layout-control" class="layout-switch"><span>通常</span><input id="tablet-layout-toggle" type="checkbox" role="switch" aria-label="タブレット表示"><span>タブレット</span></label></h1>
+  <h1>MZ-2500 Web <button type="button" id="version-info-open" class="version-info-link" aria-label="バージョン情報" title="バージョン情報"><small class="web-version">Web v0.1.8-r2 <span id="core-version" hidden></span></small></button> <label id="tablet-layout-control" class="layout-switch"><span>通常</span><input id="tablet-layout-toggle" type="checkbox" role="switch" aria-label="タブレット表示"><span>タブレット</span></label></h1>
   <main>
     <div class="emulator-screen">
       <canvas id="canvas" width="640" height="448" tabindex="0" aria-label="MZ-2500の画面"></canvas>
@@ -455,6 +464,7 @@
         </div>
       </div>
       <div class="audio-controls" role="group" aria-label="音量と実行速度">
+        <div id="record-tools"><button id="record-toggle" type="button" disabled aria-pressed="false">録画開始</button><span id="record-status" role="status"></span></div>
         <label>全体音量 <input id="master-volume" type="range" min="0" max="100" value="100"><output for="master-volume">100%</output></label>
         <label>カセット音量 <input id="cassette-volume" type="range" min="0" max="100" value="100"><output for="cassette-volume">100%</output></label>
         <button id="audio-mute" type="button" aria-pressed="false">ミュート</button>
@@ -698,9 +708,11 @@
   <script defer src="serial.js?v=181a03583681184dc203badabce0f148c3fc7b99eecdcd81319d5e9518130b83"></script>
   <script defer src="pico.js?v=879b1c20c08de22c8494a2d1ec64cb2928124d4cb2c130ccd14fdb0efe3a7219"></script>
   <script defer src="slash-boot.js?v=de7dae2e50d1b48a4d865b12b977dc7403b386c4b797f15246baa6be30593f07"></script>
+  <script defer src="version-info.js?v=2703311b0d208420a1e72398619a8b96000f3c57b185d9415c895365513fc273"></script>
   <script defer src="rom-info.js?v=bd4576b043784812d82916a3511ce0b41183df828dee5a6a755beff3c57f26fd"></script>
-  <script defer src="launcher.js?v=d4f6fd3eb400e0976bbc1dafb6443ec02eae70088dee57f0e08a6aafb75777c4"></script>
-  <script defer src="mz2500_sdl.js?v=49d5892626b4200c6078d63879127d446d603a71c47f73d7746b622eb4c9328b"></script>
+  <script defer src="recorder.js?v=88581ae448a9e409a302b932950383477dfc738f26b3f8b0dd99db7ebd75864d"></script>
+  <script defer src="launcher.js?v=e01f6e50efdb23460ee891910ea7ccdfd04b4f6eab50a4da241b0fc1d0fb1c65"></script>
+  <script defer src="mz2500_sdl.js?v=37d38ce8b0717c41fb83095e1388795909ba231dbe11b65ea203f354793aef23"></script>
 
   <dialog class="fd-dialog" id="create-fd">
     <form method="dialog">

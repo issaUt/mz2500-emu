@@ -14,6 +14,7 @@
 
 #include "devices/boot_audio.h"
 #include "core/ipl_revision.h"
+#include "core/font_revision.h"
 #include "core/compat_boot_keys.h"
 #ifdef MZ2500_SDL
 #include "devices/serial_sio.h"
@@ -203,6 +204,7 @@ struct SdlLaunch {
     unsigned boot_mode = 0;
     std::filesystem::path state_directory;
     bool emm_expansion = false;
+    bool initialize_emm = false;
     bool crt_15khz = false, virtual16 = false;
     unsigned compat_boot_target = 0;
     int compat_boot_once = -1;
@@ -335,7 +337,10 @@ int main(int argc, char** argv)
     }
     constexpr bool continue_boot = true;
     auto& emm = launch.session_emm;
-    emm.ipl_reset(launch.emm_expansion ? 1024 : 640);
+    if (launch.initialize_emm) {
+        emm.initialize(launch.emm_expansion ? 1024 : 640);
+        launch.initialize_emm = false;
+    } else emm.ipl_reset(launch.emm_expansion ? 1024 : 640);
     bool shared_emm = false;
 #ifdef __EMSCRIPTEN__
     if (!launch.boot_mode)
@@ -478,6 +483,7 @@ int main(int argc, char** argv)
     }
 #ifdef MZ2500_SDL
     terminal.set_ipl_revision(ipl_revision(rom.data(), rom.size()));
+    terminal.set_font_revision(font_revision(font.data(), font.size()));
     terminal.compat_boot_available = launch.boot_mode == 0 && has_compat_boot_keys(rom.data(), rom.size());
     terminal.compat_boot_target = launch.compat_boot_target;
     terminal.compat_boot_restart_pending = false;
@@ -657,6 +663,37 @@ int main(int argc, char** argv)
         if (action == SdlSetting::SaveState || action == SdlSetting::LoadState)
             return state_action(action == SdlSetting::SaveState, drive, value != nullptr);
 #endif
+        if (action == SdlSetting::InitializeEmm) {
+            if (sasi.busy() || std::any_of(drives.begin(), drives.end(),
+                    [](const auto& drive) { return drive.writing_sector(); }))
+                return "Disk I/O is busy. Close menu and wait before initializing EMM.";
+#ifdef __EMSCRIPTEN__
+            const int prepared = EM_ASM_INT({
+                return Module.prepareEmmReset(HEAPU8.subarray($0, $0 + $1), $2, !!$3);
+            }, emm.standard_data(), unsigned(BootEmm::standard_bytes),
+                launch.emm_expansion ? 1024 : 640, int(shared_emm));
+            if (prepared <= 0) return prepared < 0 ? "EMM operation is busy. Retry after it completes." : "EMM initialization canceled.";
+            // prepareEmmReset has preserved the exchange disk and detached it.
+            // Do not run phase 2 again: that would overwrite the preserved snapshot.
+            shared_emm = false;
+#else
+            const SDL_MessageBoxButtonData buttons[] = {
+                {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Cancel"},
+                {0, 1, "Initialize and restart"}
+            };
+            const SDL_MessageBoxData prompt{SDL_MESSAGEBOX_WARNING, nullptr, "Initialize EMM",
+                launch.emm_expansion
+                    ? "Initialize ordinary EMM (1 MB) and restart IPL? All ordinary EMM data will be erased."
+                    : "Initialize ordinary EMM (640 KB) and restart IPL? All ordinary EMM data will be erased.",
+                2, buttons, nullptr};
+            int choice = 0;
+            if (SDL_ShowMessageBox(&prompt, &choice) != 0 || choice != 1)
+                return "EMM initialization canceled.";
+#endif
+            launch.initialize_emm = true;
+            reset_requested = true;
+            return nullptr; // Confirmation succeeded; close the menu and restart now.
+        }
         if (action == SdlSetting::ToggleEmmExpansion) {
             const bool next = !launch.emm_expansion;
             if (next != emm.expanded()) {
@@ -1016,6 +1053,18 @@ int main(int argc, char** argv)
         return RasterText{text.data(), pcg.data(), text_origin, columns, vertical_scroll, text_mode, display,
             short_font, bool((tick / (BootAudio::cpu_hz / 2)) & 1), audio.expanded_palette_selected(), memory_mode,
             memory_mode == 2 ? compatibility_bank >> 1 : compatibility_mask, compatibility_foreground, compatibility_background};
+    };
+    // Preserve pixels already scanned before changing either the display
+    // registers or the backing planes. Use the bus grant time, after WAIT.
+    const auto flush_scanout = [&](unsigned clock, std::uint64_t now) {
+        unsigned y = std::min(text_height, timing.line * beam_scale);
+        unsigned x = y < text_height ? timing.raster_x(clock) : 0;
+        // Right blank and the following left blank share a single boundary.
+        if (x == text_width) {
+            y += beam_scale;
+            x = 0;
+        }
+        terminal.raster_until(raster_text(now), graphics, y, x);
     };
 #ifdef __EMSCRIPTEN__
     bool web_stop_at_instruction = false;
@@ -1888,6 +1937,8 @@ int main(int argc, char** argv)
                 if (pins & Z80_RD) {
                     Z80_SET_DATA(pins, graphics.read(page, offset));
                 } else if (pins & Z80_WR) {
+                    if (!initial_boot && frame_clock < blank_start)
+                        flush_scanout(frame_clock, tick);
                     graphics.write(page, offset, Z80_GET_DATA(pins));
                 }
             } else if (page == 0x3a) {
@@ -1983,9 +2034,7 @@ int main(int argc, char** argv)
                  port == 0xae || port == 0xf6 || port == 0xf7 ||
                  (port == 0xe8 && ((pio_port_a ^ value) & 0x20)) ||
                  (port == 0xc9 && ym_register == 0x0e))) {
-                const auto y = std::min(text_height, timing.line * beam_scale);
-                terminal.raster_until(raster_text(tick), graphics, y,
-                    y < text_height ? timing.raster_x(frame_clock) : 0);
+                flush_scanout(frame_clock, tick);
             }
             if (write && port == 0xc8) ym_register = value;
 #endif

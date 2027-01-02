@@ -44,6 +44,15 @@ int main()
         restored.snapshot(load);
         restored.ipl_reset(kib);
         if (!load.complete() || std::memcmp(emm.standard_data(), restored.standard_data(), kib*1024)) return 9;
+        emm.initialize(kib);
+        if (!empty_disk(emm, kib) || emm.take_activity()) return 10;
+        emm.select(0x900, 0xff);
+        emm.write(0xff00, 0x71);
+        emm.initialize(kib);
+        if (!empty_disk(emm, kib)) return 11;
+        // Force initialization, including the upper 384 KiB, twice at the same size.
+        emm.ipl_reset(kib);
+        if (!empty_disk(emm, kib)) return 12;
         if (kib == 640) {
             emm.select(0xa00, 0);
             if (emm.read(0) != 0xff) return 5;

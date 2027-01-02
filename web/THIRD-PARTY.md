@@ -19,4 +19,4 @@
 - [互換IPLの出典・変更点](licenses/compatible-ipl.md)、[数値演算ライブラリのApache-2.0全文](licenses/z80float-Apache-2.0.txt)。
 - [互換フォントの作者・利用条件](licenses/compatible-font/CREDITS.md)。東雲、美咲、Noto由来字形と独自図形・罫線を使用しています。各フォントの作者表記・利用条件文を同ディレクトリに保持しています。
 
-互換フォントROMは元の配布物のKANJI_COMPAT_New.ROMから、内容を変えずKANJI_COMPAT.ROMへ改名して同梱しています。
+互換フォントROMはv0.1.2（KANJI_COMPAT.ROM）を同梱しています。

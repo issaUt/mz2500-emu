@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "algorithm": "sha256",
+  "roms": [
+    {
+      "version": "0.1.0",
+      "sha256": "51e9c7967413e7d97ca6ecbdf671e608279143e42d61b0d153636fd2155ffefe",
+      "size": 262144,
+      "status": "adopted",
+      "description": "Previously adopted compatible font; MZ-2500 8-line A0/A4/A5/B0 contain MZ-2000 inverse letters."
+    },
+    {
+      "version": "0.1.1",
+      "sha256": "73a21c3c17ca012e8618722f831c9632f0ee1ceb6fcbdf5e9ddeff8960029c7b",
+      "size": 262144,
+      "status": "candidate",
+      "description": "Separates MZ-2500 8-line A0/A4/A5/B0 from MZ-2000 inverse letters; B0 long vowel corrected."
+    },
+    {
+      "version": "0.1.2",
+      "sha256": "1cd3159c99fb9aba16b5990411ac72e8e96a2d0f9c86e0686d35c1ae93623e35",
+      "size": 262144,
+      "status": "candidate",
+      "description": "MZ-700 F1-FF four-block mosaic geometry corrected; includes 0.1.1 kana fixes."
+    }
+  ]
+}

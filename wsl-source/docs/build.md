@@ -1,4 +1,4 @@
-# Core v0.1.7 WSL版のビルドと起動
+# Core v0.1.7-r2 WSL版のビルドと起動
 
 Ubuntu on WSLのシェルで実行します。ウィンドウを表示するにはWSLgなどのGUI環境が必要です。ビルドとテストにROMやディスクイメージは不要です。
 
@@ -39,4 +39,4 @@ sh ./run.sh --host-root "$HOME/mz-share"
 
 PICO MIDIには別途ヘルパーを用意し、`MZ2500_MIDI_HELPER` にパスを指定してください。
 
-`run.sh` は起動時に作業ディレクトリの `roms/IPL.ROM` と `roms/KANJI.ROM` を引数で指定します。これらはINIの設定より優先されます。起動後に **OPTION → ROM settings...** から変更した場合は、次の **IPL Reset** で反映します。
+`run.sh` は起動時に作業ディレクトリの `roms/IPL.ROM` と `roms/KANJI.ROM` を引数で指定します。これらはINIの設定より優先されます。起動後に **OPT → ROM settings...** から変更した場合は、次の **IPL Reset** で反映します。
