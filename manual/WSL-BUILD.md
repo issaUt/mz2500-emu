@@ -1,4 +1,4 @@
-# Core v0.1.7-r2 WSL版のビルドと起動
+# Core v0.1.8 WSL版のビルドと起動
 
 起動後のCRT切り替えとROMの個別指定は[SDL版の設定](README.md#sdl-settings)を参照してください。
 

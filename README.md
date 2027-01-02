@@ -14,7 +14,7 @@ ho-oginoさんの開発されている SLANGクロスコンパイラと シャ�
 
 今後は、SLANGやBASIC-M25向けのコンパイラ、MMLコンパイラ、画像変換などのツールから、生成したデータをエミュレータで試すまでの手順をつなげていく予定です。
 
-## Core v0.1.7-r2 / Web v0.1.8-r2
+## Core v0.1.8 / Web v0.1.9
 
 Windows・WSL版では、**OPT** からCRTのH／L切り替えとROMの個別指定ができます。CRT設定を変更するとIPLから再起動します。詳しくは[SDL版の設定](manual/README.md#sdl-settings)をご覧ください。
 
@@ -46,6 +46,6 @@ Web版開発のきっかけをくださったho-oginoさん、実機の挙動を
 ## 公開リンク
 
 - [Web版を開く](https://issaut.github.io/mz2500-emu/web/)
-- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.7-r2)
+- [Windows版のダウンロード](https://github.com/issaUt/mz2500-emu/releases/tag/v0.1.8)
 - [WSL向けSDL版ソース](wsl-source/)
 - [変更履歴](ChangeLog.md)

@@ -8,6 +8,18 @@
 int main()
 {
     GraphicsFrame frame;
+    // Graphics palette 8Dh must not blank text colour 5. DAC changes still apply.
+    {
+        auto pal = std::make_unique<GraphicsFrame>();
+        pal->write_expanded_palette(13u << 9, 0x3a);
+        pal->write_expanded_palette((13u << 9) | 0x100, 7);
+        for (unsigned entry : {0x0du, 0u, 0x1du}) {
+            pal->set_palette(13, entry);
+            if (pal->expanded_text_palette()[5] != TextRgb{48,112,160}) return 26;
+        }
+        pal->write_expanded_palette(13u << 9, 0x0f);
+        if (pal->expanded_text_palette()[5] != TextRgb{0,112,240}) return 27;
+    }
     const auto write_register = [&](unsigned reg, unsigned value) {
         frame.select(reg);
         frame.write_register(value);
@@ -168,6 +180,12 @@ int main()
         for(unsigned y=0;y<400;++y)full.begin_row(y);
         if(!full.render(picture.data()))return 20;
         const auto before=picture;
+        if (mode == 0x93) {
+            set(24,0);
+            if (full.render(picture.data())) return 24;
+            set(24,255);
+            if (!full.render(picture.data()) || picture != before) return 25;
+        }
         apply_crt_scanlines(picture.data(),false);
         if(picture!=before)return 21;
         for(unsigned y=0;y<400;++y){

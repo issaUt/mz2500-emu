@@ -114,8 +114,8 @@ public:
     {
         TextPalette result{};
         for (unsigned i = 1; i < result.size(); ++i) {
-            const auto color = palette[i + 8] & 15;
-            result[i] = palette4096[(color ? color : border_index()) & plane_mask];
+            // PAL8D1: text uses the upper DAC entries independently of graphics remapping.
+            result[i] = palette4096[(i + 8) & plane_mask];
         }
         return result;
     }
@@ -195,7 +195,7 @@ public:
         const bool full16 = regs[14] == 0x93;
         const bool wide = color4 || full16 || mode == 0x17;
         const bool two_pages = mode == 0x14 || mode == 0x15;
-        const bool active = (layout256 || wide || two_pages) && (regs[24] || full16);
+        const bool active = (layout256 || wide || two_pages) && regs[24] != 0;
         const auto border_code = palette[border_index()] & 15;
         const auto border = color256 ? TextRgb{
             (border_low & 0x38) << 2u, ((border_low & 0xc0) >> 1u) | (border_high << 7u),

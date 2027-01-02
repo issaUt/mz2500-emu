@@ -944,6 +944,7 @@ int main(int argc, char** argv)
     GraphicsFrame graphics(video_expansion);
     BootRtc rtc(BootAudio::cpu_hz);
     unsigned vertical_scroll = 0;
+    unsigned frame_scroll = 0;
     TextDisplayWindow text_display;
     const auto startup_text = VideoTiming::startup_text_window(virtual16 || launch.crt_15khz);
     unsigned text_left = startup_text.left;
@@ -1050,7 +1051,7 @@ int main(int argc, char** argv)
         auto display = text_display;
         display.left = std::clamp((int(text_left) - horizontal_origin) * 8, 0, int(text_width));
         display.right = std::clamp((int(text_right) - horizontal_origin) * 8, 0, int(text_width));
-        return RasterText{text.data(), pcg.data(), text_origin, columns, vertical_scroll, text_mode, display,
+        return RasterText{text.data(), pcg.data(), text_origin, columns, crt_15khz ? vertical_scroll : frame_scroll, text_mode, display,
             short_font, bool((tick / (BootAudio::cpu_hz / 2)) & 1), audio.expanded_palette_selected(), memory_mode,
             memory_mode == 2 ? compatibility_bank >> 1 : compatibility_mask, compatibility_foreground, compatibility_background};
     };
@@ -1439,7 +1440,12 @@ int main(int argc, char** argv)
         }
 #endif
 #ifdef MZ2500_SDL
-        if (frame_clock == 0) raster_row_height = graphics.raster_row_height();
+        if (frame_clock == 0) {
+            raster_row_height = graphics.raster_row_height();
+            // At 24 kHz a temporary R9 change during active display does not
+            // shift the middle of the picture (TXSC03). Sample once per frame.
+            frame_scroll = vertical_scroll;
+        }
         if (timing.starts_line(frame_clock)) {
             // GDEVS/GDEVE count picture rows, the beam counts scan lines: a row
             // of a 200-line picture takes two of them.
@@ -1922,6 +1928,11 @@ int main(int argc, char** argv)
                 if (pins & Z80_RD) {
                     Z80_SET_DATA(pins, text[text_offset]);
                 } else if (pins & Z80_WR) {
+#ifdef MZ2500_SDL
+                    // Preserve pixels already scanned before changing character data or attributes.
+                    if (memory_mode < 2 && !compat_text && !initial_boot && frame_clock < blank_start && text[text_offset] != Z80_GET_DATA(pins))
+                        flush_scanout(frame_clock, tick);
+#endif
                     text[text_offset] = Z80_GET_DATA(pins);
                 }
 #ifdef MZ2500_SDL
@@ -1952,6 +1963,8 @@ int main(int argc, char** argv)
                     const auto value = rom_window ? font[(kanji_bank & 0x7f) * pcg_bank_size + offset] : pcg[offset];
                     Z80_SET_DATA(pins, value);
                 } else if ((pins & Z80_WR) && !rom_window) {
+                    if (memory_mode < 2 && !initial_boot && frame_clock < blank_start && pcg[offset] != Z80_GET_DATA(pins))
+                        flush_scanout(frame_clock, tick);
                     pcg[offset] = Z80_GET_DATA(pins);
                 }
 #endif

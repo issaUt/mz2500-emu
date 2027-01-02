@@ -1,4 +1,4 @@
-# MZ-2500 Emulator Core v0.1.7-r2 Windows版 利用案内
+# MZ-2500 Emulator Core v0.1.8 Windows版 利用案内
 
 **HELP → Version information...** でCore、互換IPL、互換フォントの版を確認できます。
 
