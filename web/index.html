@@ -95,13 +95,14 @@
     .machine-actions.media-actions { margin-top: 6px; }
     #fd-tools { display: contents; }
     #screen-tools { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:6px; margin-top:6px; }
+    #screen-tools:has(#ime-bar:not([hidden])) { grid-template-columns:minmax(7rem,1fr) auto; }
     #screen-tools #ime-bar { grid-column:1; align-items:flex-start; min-width:0; margin-top:0; }
-    #screen-actions { grid-column:2; margin:0; justify-self:end; justify-content:flex-end; max-width:18em; }
+    #screen-actions { grid-column:2; margin:0; justify-self:end; justify-content:flex-end; align-items:center; flex-wrap:nowrap; min-width:0; max-width:24em; }
     #record-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
     #record-status { font-size:.8rem; overflow-wrap:anywhere; }
     #record-toggle { padding:5px 10px; font-size:.85rem; white-space:nowrap; }
     #record-toggle[aria-pressed=true] { background:#e9a5a5; }
-    #mouse-capture-status { flex-basis:100%; font-size:.8rem; text-align:right; overflow-wrap:anywhere; }
+    #mouse-capture-status { min-width:0; font-size:.8rem; text-align:right; overflow-wrap:anywhere; }
     #mouse-capture-status:empty { display:none; }
     body.controls-docked #screen-actions { display: none; }
     #emm-panel { margin-top: 14px; }
@@ -459,8 +460,8 @@
           <span id="ime-error" role="status"></span>
         </div>
         <div id="screen-actions" class="machine-actions" hidden>
-          <button id="mouse-capture" type="button" disabled title="Ctrl＋Enterで切替、Escで解除">マウス操作</button>
           <span id="mouse-capture-status" role="status" aria-live="polite"></span>
+          <button id="mouse-capture" type="button" disabled title="Ctrl＋Enterで切替、Escで解除">マウス操作</button>
         </div>
       </div>
       <div class="audio-controls" role="group" aria-label="音量と実行速度">
@@ -711,7 +712,7 @@
   <script defer src="version-info.js?v=2703311b0d208420a1e72398619a8b96000f3c57b185d9415c895365513fc273"></script>
   <script defer src="rom-info.js?v=bd4576b043784812d82916a3511ce0b41183df828dee5a6a755beff3c57f26fd"></script>
   <script defer src="recorder.js?v=88581ae448a9e409a302b932950383477dfc738f26b3f8b0dd99db7ebd75864d"></script>
-  <script defer src="launcher.js?v=e01f6e50efdb23460ee891910ea7ccdfd04b4f6eab50a4da241b0fc1d0fb1c65"></script>
+  <script defer src="launcher.js?v=9a3afff737e138da87920ecb1440fe375354a24c945b3842ff87f0b2cff45d89"></script>
   <script defer src="mz2500_sdl.js?v=37d38ce8b0717c41fb83095e1388795909ba231dbe11b65ea203f354793aef23"></script>
 
   <dialog class="fd-dialog" id="create-fd">

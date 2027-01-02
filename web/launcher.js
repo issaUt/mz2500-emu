@@ -20,7 +20,7 @@
         const captured=mouseCaptured();
         mouseCaptureButton.textContent=captured?'マウス解除':'マウス操作';mouseCaptureButton.setAttribute('aria-pressed',String(captured));
         touchMouseToggle.textContent=touchMouse?'マウス操作 OFF':'マウス操作 ON';touchMouseToggle.setAttribute('aria-pressed',String(touchMouse));touchMouseToggle.disabled=!mouseControlEnabled;
-        mouseCaptureStatus.textContent=touchMouse?'タッチマウス有効・画面をなぞって移動':pointerCaptured()?'マウス取得中・Escで解除':'';
+        mouseCaptureStatus.textContent=touchMouse?'タッチマウス有効・画面をなぞって移動':pointerCaptured()?'マウス取得中':'';
         document.body.classList.toggle('touch-mouse-active',touchMouse);syncMouseButtons();updateMouseAvailability();
         document.dispatchEvent(new Event('touchmousechange'));
     }
