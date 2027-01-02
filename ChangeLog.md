@@ -1,5 +1,9 @@
 # 変更履歴
 
+## Web内蔵互換IPL 0.1.638
+
+- 内蔵互換IPLを0.1.638に更新しました。
+
 ## Core v0.1.7-r2（Windows・WSL・Web）
 
 - 走査済みの領域に、その後のGVRAM書き込みが同じフレーム内で反映される問題を修正しました。[zabaglione](https://github.com/zabaglione)さんからの[ご報告と再現テスト](https://github.com/issaUt/mz2500-emu/issues/2)をもとに修正しました。ありがとうございました。
